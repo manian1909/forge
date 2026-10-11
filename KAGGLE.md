@@ -134,3 +134,4 @@ powershell -ExecutionPolicy Bypass -File scripts\serve.ps1 -Model models\Qwen3-8
 | `pip` / download errors | Internet is off, or the phone number isn't verified. |
 | `CUDA out of memory` with 14B | Add `--max-hours 9` and make sure the accelerator is a T4/P100 (16 GB), not "None". |
 | Very slow (hours per 100 steps) | The accelerator is set to CPU. Switch it to GPU T4 x2. |
+
