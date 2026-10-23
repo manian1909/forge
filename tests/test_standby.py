@@ -225,15 +225,18 @@ def test_regular_task_files_each_item_and_forgets_the_conversation(tmp_path, mon
         def run(self, prompt, **kw):
             seen_prompts.append(prompt)
             n = len(seen_prompts)
-            self.messages = [{"role": "user", "content": prompt}] * 50      # a big conversation that must be dropped
-            if n == 4:
+            page = "x" * 900 if n != 2 else "Error: blocked"        # item 2 fails: no real page came back
+            self.messages = [{"role": "user", "content": prompt}] * 50 + [{"role": "tool", "content": page}]
+            if n == 5:
                 tasks.cancel(task["id"])
-            return f"ITEM: project{n}\nfeatures of {n}", []
+            return f"ITEM: project{n}
+" + "features " * 60, []
 
     done = tasks.run_one(task, lambda: made.append(1) or FakeAgent(), None, lambda m: None,
                          results_dir=tmp_path / "results", sleep=lambda s: None)
-    assert done["status"] == "cancelled" and done["items"] == ["project1", "project2", "project3"]   # item 4 was cancelled mid-way
-    assert "project1; project2" in seen_prompts[2] and "project3" not in seen_prompts[2]   # earlier names, not the chat
-    assert done["messages"] == []                                                          # nothing carried over
+    assert done["status"] == "cancelled" and done["items"] == ["project1", "project3", "project4"]   # 2 skipped, 5 cancelled
+    assert "project1" in seen_prompts[2] and "project3" not in seen_prompts[2]      # earlier names, not the chat
+    assert "do not retry: project2" in seen_prompts[2]
+    assert done["messages"] == []                                                   # nothing carried over
     notes = Path(done["result_file"]).read_text(encoding="utf-8")
-    assert "## 1. project1" in notes and "features of 3" in notes
+    assert "## 1. project1" in notes and "features features" in notes and "project2" not in notes

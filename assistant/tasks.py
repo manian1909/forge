@@ -26,7 +26,9 @@ MAX_ROUNDS = 4           # "too many tool steps" stops that are continued before
 OPEN = ("queued", "running")
 REGULAR_GAP = 60         # seconds between items of a /regular task, so searches are not hammered
 REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repeat itself (the notes file keeps all)
-MAX_BAD_TURNS = 3        # failed items in a row before a /regular task gives up
+MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up (a dead network, not one bad page)
+MIN_ITEM_CHARS = 400     # a filed item has to be a real write-up, not a one-liner
+MIN_PAGE_CHARS = 800     # and some tool must have returned real content for it
 
 
 def folder():
@@ -204,8 +206,21 @@ def turn_prompt(task):
     if not task.get("regular"):
         return task["prompt"]
     seen = "; ".join(task["items"][-REGULAR_REMEMBER:]) or "nothing yet"
-    return (f"{task['prompt']}\n\n(Repeating job. Do exactly ONE new item this round, then stop. Start your final answer "
-            f"with a line 'ITEM: <short name>', then a brief summary of what you found. Already covered, do not repeat: {seen}.)")
+    skipped = "; ".join(task.get("skipped", [])) or "none"
+    return (f"{task['prompt']}\n\n(Repeating job. Do exactly ONE new item this round, then stop. Actually open its page "
+            "(fetch_url, or its README/API with http_request) and write it up in detail: what it is, its main features, "
+            "how it works, popularity or numbers, and what is notable. If the page is empty, blocked or an error, pick a "
+            "different item in the same round. Start your final answer with a line 'ITEM: <short name>'. "
+            f"Already covered, do not repeat: {seen}. Failed earlier, do not retry: {skipped}.)")
+
+
+def good_item(answer, messages):
+    """(ok, name). ok needs an ITEM line, a real write-up, and a tool result with real content behind it."""
+    m = re.search(r"ITEM:\s*(.+)", answer)
+    name = (m.group(1) if m else answer.strip().splitlines()[0] if answer.strip() else "(no answer)")[:80].strip()
+    fetched = any(x.get("role") == "tool" and len(x.get("content") or "") >= MIN_PAGE_CHARS
+                  and not (x.get("content") or "").lstrip().startswith("Error") for x in messages)
+    return bool(m) and len(answer) >= MIN_ITEM_CHARS and fetched and not answer.startswith("(stopped"), name
 
 
 def add_item(task, answer, results_dir):
@@ -282,9 +297,12 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             if (load(task["id"]) or {}).get("status") == "cancelled":
                 say(f"[{task['id']}] cancelled")
                 return load(task["id"])
+            ok, name = good_item(answer, agent.messages)
             task["messages"], task["rounds"] = [], 0
-            if answer.startswith("(stopped"):
+            if not ok:                    # empty page, blocked site, thin answer: note it and move on to a different item
                 task["bad_turns"] += 1
+                task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
+                log(f"item failed ({name}); trying another")
                 if task["bad_turns"] >= MAX_BAD_TURNS:
                     task["status"], task["answer"] = "failed", f"(gave up after {task['bad_turns']} failed items in a row)"
                     log(task["answer"])
