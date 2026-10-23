@@ -226,10 +226,16 @@ def test_regular_task_files_each_item_and_forgets_the_conversation(tmp_path, mon
             seen_prompts.append(prompt)
             n = len(seen_prompts)
             page = "x" * 900 if n != 2 else "Error: blocked"        # item 2 fails: no real page came back
-            self.messages = [{"role": "user", "content": prompt}] * 50 + [{"role": "tool", "content": page}]
+            self.messages = [{"role": "user", "content": prompt}] * 50 + [
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+                {"role": "tool", "tool_call_id": "c", "content": page}]
             if n == 5:
                 tasks.cancel(task["id"])
             return f"ITEM: project{n}\n" + "features " * 60, []
+
+        def resume(self, prompt, messages, **kw):                 # the nudge does not help for item 2
+            self.messages = messages
+            return "ITEM: project2\nthin", []
 
     done = tasks.run_one(task, lambda: made.append(1) or FakeAgent(), None, lambda m: None,
                          results_dir=tmp_path / "results", sleep=lambda s: None)
@@ -249,3 +255,33 @@ def test_regular_task_with_excel_in_the_prompt_adds_a_row_per_item(tmp_path):
     ws = load_workbook(next(tmp_path.glob("t1-*.xlsx"))).active
     assert [c.value for c in ws[1]] == ["Company", "Role", "Stipend", "Link"]
     assert [c.value for c in ws[3]] == ["Acme 2", "SDE intern", "60000/month", "https://x/2"] and ws.max_row == 3
+
+
+def test_a_round_that_only_searched_is_sent_back_to_open_a_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("find internships", regular=True)
+    search = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "web_search"}}]},
+              {"role": "tool", "tool_call_id": "c", "content": "links " * 300}]
+    fetch = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+             {"role": "tool", "tool_call_id": "c", "content": "page " * 300}]
+    calls = []
+
+    class FakeAgent:
+        llm = object()
+        messages = []
+
+        def run(self, prompt, **kw):
+            calls.append("run")
+            if calls.count("run") > 1:                              # second round: stop the test
+                tasks.cancel(task["id"])
+            self.messages = search
+            return "Okay, I looked around.", []
+
+        def resume(self, prompt, messages, **kw):
+            calls.append("resume")
+            assert "fetch_url" in messages[-1]["content"]          # the nudge is the last message
+            self.messages = messages + fetch
+            return "ITEM: Acme\n" + "details " * 80, []
+
+    done = tasks.run_one(task, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    assert calls == ["run", "resume", "run"] and done["items"] == ["Acme"] and done["bad_turns"] == 0

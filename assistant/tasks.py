@@ -29,6 +29,9 @@ REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repea
 MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up (a dead network, not one bad page)
 SHEET_RE = re.compile(r"excel|xlsx|spreadsheet", re.I)
 LABEL_RE = re.compile(r"^[*\-\s]*([A-Za-z][\w /]{1,30}?)\s*:\s*(.+)$", re.M)
+MAX_NUDGES = 2           # times a round is sent back to open a page before the item counts as failed
+NUDGE = ("You have only searched. A search shows links, not the posting. Call fetch_url on one of those links now, read "
+         "the page, then answer with the 'ITEM:' line and the details.")
 MIN_ITEM_CHARS = 400     # a filed item has to be a real write-up, not a one-liner
 MIN_PAGE_CHARS = 800     # and some tool must have returned real content for it
 
@@ -219,13 +222,24 @@ def turn_prompt(task):
             f"Already covered, do not repeat: {seen}. Failed earlier, do not retry: {skipped}.)")
 
 
+def opened_a_page(messages):
+    """True if fetch_url / http_request returned real content (a web_search list of links is not a page)."""
+    names = {}
+    for x in messages:
+        if x.get("role") == "assistant":
+            names = {c["id"]: c["function"]["name"] for c in x.get("tool_calls") or []}
+        elif x.get("role") == "tool" and names.get(x.get("tool_call_id")) in ("fetch_url", "http_request"):
+            text = x.get("content") or ""
+            if len(text) >= MIN_PAGE_CHARS and not text.lstrip().startswith("Error"):
+                return True
+    return False
+
+
 def good_item(answer, messages):
-    """(ok, name). ok needs an ITEM line, a real write-up, and a tool result with real content behind it."""
+    """(ok, name). ok needs an ITEM line, a real write-up, and an opened page behind it."""
     m = re.search(r"ITEM:\s*(.+)", answer)
     name = (m.group(1) if m else answer.strip().splitlines()[0] if answer.strip() else "(no answer)")[:80].strip()
-    fetched = any(x.get("role") == "tool" and len(x.get("content") or "") >= MIN_PAGE_CHARS
-                  and not (x.get("content") or "").lstrip().startswith("Error") for x in messages)
-    return bool(m) and len(answer) >= MIN_ITEM_CHARS and fetched and not answer.startswith("(stopped"), name
+    return bool(m) and len(answer) >= MIN_ITEM_CHARS and opened_a_page(messages) and not answer.startswith("(stopped"), name
 
 
 def add_item(task, answer, results_dir):
@@ -324,7 +338,13 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 say(f"[{task['id']}] cancelled")
                 return load(task["id"])
             ok, name = good_item(answer, agent.messages)
-            task["messages"], task["rounds"] = [], 0
+            if not ok and not opened_a_page(agent.messages) and task.get("nudges", 0) < MAX_NUDGES and not answer.startswith("(stopped"):
+                task["nudges"] = task.get("nudges", 0) + 1       # it only searched: send it back to open a result
+                task["messages"] = agent.messages + [{"role": "user", "content": NUDGE}]
+                log("only searched, no page opened; asking it to open one")
+                save(task)
+                continue
+            task["messages"], task["rounds"], task["nudges"] = [], 0, 0
             if not ok:                    # empty page, blocked site, thin answer: note it and move on to a different item
                 task["bad_turns"] += 1
                 task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
