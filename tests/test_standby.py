@@ -211,3 +211,29 @@ def test_only_one_worker_at_a_time(tmp_path, monkeypatch):
         assert tasks.work(make_agents(), None, said.append, once=True) == [] and "already running" in said[0]
     finally:
         other.kill()
+
+
+def test_regular_task_files_each_item_and_forgets_the_conversation(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("find cool github projects", regular=True)
+    seen_prompts, made = [], []
+
+    class FakeAgent:
+        def __init__(self):
+            self.messages, self.llm = [], object()
+
+        def run(self, prompt, **kw):
+            seen_prompts.append(prompt)
+            n = len(seen_prompts)
+            self.messages = [{"role": "user", "content": prompt}] * 50      # a big conversation that must be dropped
+            if n == 4:
+                tasks.cancel(task["id"])
+            return f"ITEM: project{n}\nfeatures of {n}", []
+
+    done = tasks.run_one(task, lambda: made.append(1) or FakeAgent(), None, lambda m: None,
+                         results_dir=tmp_path / "results", sleep=lambda s: None)
+    assert done["status"] == "cancelled" and done["items"] == ["project1", "project2", "project3"]   # item 4 was cancelled mid-way
+    assert "project1; project2" in seen_prompts[2] and "project3" not in seen_prompts[2]   # earlier names, not the chat
+    assert done["messages"] == []                                                          # nothing carried over
+    notes = Path(done["result_file"]).read_text(encoding="utf-8")
+    assert "## 1. project1" in notes and "features of 3" in notes

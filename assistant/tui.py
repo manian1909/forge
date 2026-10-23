@@ -62,6 +62,8 @@ HELP = """[bold]Commands[/bold]
   [cyan]/key[/cyan] [NAME value]  list or save API keys for http_request (the model only sees {{NAME}}); [cyan]/key -NAME[/cyan] deletes
   [cyan]/bg <task>[/cyan]       hand a long task to the standby worker: it pauses while your games/apps need the memory
                    and resumes from its last step, even after a restart. [cyan]/jobs[/cyan] [n] list or show, [cyan]/cancel n[/cyan]
+  [cyan]/regular <task>[/cyan]  like /bg but repeating: one item per round, saved to the results notes file, then the context is
+                   cleared and it starts the next one, until you /cancel it
   [cyan]/standby[/cyan]         memory sharing status; [cyan]/standby on|off[/cyan] start the worker at login;
                    [cyan]/standby heavy <app.exe>[/cyan] always pause while that app runs ([cyan]-app.exe[/cyan] removes)
   [cyan]/save <file>[/cyan]     save the conversation as markdown
@@ -702,6 +704,8 @@ class Jarvis:
             c.print(f"[dim]model: {self.llm.model}[/dim]")
         elif cmd == "/bg":
             self.background(rest)
+        elif cmd == "/regular":
+            self.background(rest, regular=True)
         elif cmd == "/jobs":
             self.show_jobs(rest)
         elif cmd == "/cancel":
@@ -726,12 +730,12 @@ class Jarvis:
         return True
 
     # ------------------------------------------------------------------ background tasks
-    def background(self, text):
+    def background(self, text, regular=False):
         c = self.console
         if not text:
-            c.print("[dim]usage: /bg <task>. It runs in the standby worker and survives games, low memory and restarts.[/dim]")
+            c.print("[dim]usage: /bg <task> (or /regular <task> to repeat it forever, one item at a time). It runs in the standby worker and survives games, low memory and restarts.[/dim]")
             return
-        task = tasks.add(text)
+        task = tasks.add(text, regular=regular)
         pid = tasks.start_worker(self.worker_args())
         n = len(tasks.all_tasks())
         c.print(f"[green]  queued[/green] [dim]as #{n} ({task['id']}); the worker (pid {pid}) is on it. /jobs shows progress; "

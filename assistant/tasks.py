@@ -24,6 +24,9 @@ REPO = Path(__file__).resolve().parent.parent
 MAX_ERRORS = 8           # server/connection failures in a row before a task is given up as failed
 MAX_ROUNDS = 4           # "too many tool steps" stops that are continued before giving up
 OPEN = ("queued", "running")
+REGULAR_GAP = 60         # seconds between items of a /regular task, so searches are not hammered
+REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repeat itself (the notes file keeps all)
+MAX_BAD_TURNS = 3        # failed items in a row before a /regular task gives up
 
 
 def folder():
@@ -63,10 +66,11 @@ def all_tasks():
     return sorted(rows, key=lambda t: t["created"])
 
 
-def add(prompt):
+def add(prompt, regular=False):
     n = len(list(folder().glob("*.json"))) + 1
     task = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{n}", "prompt": prompt, "status": "queued", "created": time.time(),
-            "messages": [], "answer": "", "errors": 0, "rounds": 0, "pauses": 0, "paused_s": 0.0, "log": []}
+            "messages": [], "answer": "", "errors": 0, "rounds": 0, "pauses": 0, "paused_s": 0.0, "log": [],
+            "regular": regular, "items": [], "bad_turns": 0}
     return save(task)
 
 
@@ -195,6 +199,27 @@ def write_result(task, results_dir):
     return out
 
 
+def turn_prompt(task):
+    """A /regular task is the same request every round, plus the names of what is already in the notes file."""
+    if not task.get("regular"):
+        return task["prompt"]
+    seen = "; ".join(task["items"][-REGULAR_REMEMBER:]) or "nothing yet"
+    return (f"{task['prompt']}\n\n(Repeating job. Do exactly ONE new item this round, then stop. Start your final answer "
+            f"with a line 'ITEM: <short name>', then a brief summary of what you found. Already covered, do not repeat: {seen}.)")
+
+
+def add_item(task, answer, results_dir):
+    """Append one finished item to the task's notes file; the conversation that produced it can then be dropped."""
+    m = re.search(r"ITEM:\s*(.+)", answer)
+    name = (m.group(1) if m else answer.strip().splitlines()[0])[:80].strip()
+    task["items"].append(name)
+    out = (results_dir or folder()) / f"{task['id']}-{_slug(task['prompt'])}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "a", encoding="utf-8") as f:
+        f.write(f"\n## {len(task['items'])}. {name}\n\n{answer.strip()}\n")
+    task["result_file"] = str(out)
+
+
 def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep, ensure=None):
     """Work on one task until it is done, failed or cancelled. Safe to interrupt at any point."""
     log = lambda m: (task["log"].append(f"{time.strftime('%H:%M:%S')} {m}"), say(f"[{task['id']}] {m}"))
@@ -224,10 +249,10 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 ensure()
             if task["messages"]:
                 log("resuming from the last saved step")
-                answer, _ = agent.resume(task["prompt"], task["messages"], **hooks)
+                answer, _ = agent.resume(turn_prompt(task), task["messages"], **hooks)
             else:
                 log("starting")
-                answer, _ = agent.run(task["prompt"], hints=hints_for(task["prompt"]) if hints_for else "", **hooks)
+                answer, _ = agent.run(turn_prompt(task), hints=hints_for(task["prompt"]) if hints_for else "", **hooks)
         except Cancelled:
             say(f"[{task['id']}] cancelled")
             return load(task["id"])
@@ -253,6 +278,24 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             log("used its step budget; continuing")
             continue
         task["errors"] = 0
+        if task.get("regular"):           # one item done: file it, forget the conversation, go again
+            if (load(task["id"]) or {}).get("status") == "cancelled":
+                say(f"[{task['id']}] cancelled")
+                return load(task["id"])
+            task["messages"], task["rounds"] = [], 0
+            if answer.startswith("(stopped"):
+                task["bad_turns"] += 1
+                if task["bad_turns"] >= MAX_BAD_TURNS:
+                    task["status"], task["answer"] = "failed", f"(gave up after {task['bad_turns']} failed items in a row)"
+                    log(task["answer"])
+                    break
+            else:
+                task["bad_turns"] = 0
+                add_item(task, answer, results_dir)
+                log(f"item {len(task['items'])} saved: {task['items'][-1]}")
+            save(task)
+            sleep(REGULAR_GAP)
+            continue
         task["status"] = "failed" if answer.startswith("(stopped") else "done"
         task["answer"] = answer
         log(f"{task['status']}")
