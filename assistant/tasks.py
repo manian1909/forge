@@ -160,15 +160,40 @@ def log_path():
 def start_worker(extra_args=()):
     """Start the standby worker in the background (no window) unless one is already running. Returns its pid."""
     pid = worker_pid()
-    if pid:
+    current = _stamp_file().exists() and _stamp_file().read_text() == code_stamp()
+    if pid and current:
         return pid
+    if pid:                                  # a worker from before the code last changed would run the old logic for days
+        stop_worker(pid)
     cmd = [_python(), str(REPO / "jarvis.py"), "--worker", *extra_args]
     flags = 0x00000008 | 0x08000000 | 0x00000200 if sys.platform == "win32" else 0   # detached, no window, own group
     out = open(folder() / "worker.out", "a", encoding="utf-8")       # a crash before logging starts still leaves a trace
     proc = subprocess.Popen(cmd, cwd=REPO, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                             creationflags=flags, close_fds=True)
     _lock().write_text(str(proc.pid))       # held for the new worker right away, so a second /bg does not start another
+    _stamp_file().write_text(code_stamp())
     return proc.pid
+
+
+def code_stamp():
+    return str(max(f.stat().st_mtime_ns for f in (REPO / "assistant").glob("*.py")))
+
+
+def _stamp_file():
+    return folder() / "worker.stamp"
+
+
+def stop_worker(pid):
+    """Tasks are journaled before every model call, so killing the worker loses nothing."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+    else:
+        os.kill(pid, 15)
+    for _ in range(20):
+        if not pid_alive(pid):
+            break
+        time.sleep(0.25)
+    _lock().unlink(missing_ok=True)
 
 
 def _python():
@@ -310,9 +335,29 @@ def add_row(path, answer):
     return path
 
 
+def _target(args):
+    """What a tool call is about, for the job log: the address, query, path or command."""
+    for key in ("url", "query", "path", "command", "name"):
+        if args and args.get(key):
+            return str(args[key])[:140]
+    return str(args)[:140]
+
+
 def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep, ensure=None):
     """Work on one task until it is done, failed or cancelled. Safe to interrupt at any point."""
-    log = lambda m: (task["log"].append(f"{time.strftime('%H:%M:%S')} {m}"), say(f"[{task['id']}] {m}"))
+    job_log = (results_dir or folder()) / f"{task['id']}-{_slug(task['prompt'])}.log.txt"
+
+    def log(m):
+        line = f"{time.strftime('%H:%M:%S')} {m}"
+        task["log"].append(line)
+        say(f"[{task['id']}] {m}")
+        try:                       # a plain file you can open (or tail) while the job runs
+            job_log.parent.mkdir(parents=True, exist_ok=True)
+            with open(job_log, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+    task["log_file"] = str(job_log)
 
     def journal(messages):
         latest = load(task["id"]) or {}
@@ -332,7 +377,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         waited_before = getattr(agent.llm, "waited", 0.0)
         task["status"] = "running"
         save(task)
-        hooks = dict(on_tool=lambda n, a: log(f"tool {n}"), on_result=lambda n, r: log(f"  -> {r.strip().splitlines()[-1][:100] if r.strip() else '(no output)'}"),
+        hooks = dict(on_tool=lambda n, a: log(f"{n}: {_target(a)}"),
+                     on_result=lambda n, r: log(f"  -> {len(r)} chars: {' '.join(r.split())[:140] if r.strip() else '(no output)'}"),
                      on_retry=lambda why: log(f"retrying: {why}"))
         try:
             if ensure:
@@ -386,7 +432,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             if not ok:                    # empty page, blocked site, thin answer: note it and move on to a different item
                 task["bad_turns"] += 1
                 task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
-                log(f"item failed ({name}): {why}; trying another")
+                log(f"item failed ({name}): {why}; trying another. The answer began: {' '.join(answer.split())[:160]!r}")
                 if task["bad_turns"] >= MAX_BAD_TURNS:
                     task["status"], task["answer"] = "failed", f"(gave up after {task['bad_turns']} failed items in a row)"
                     log(task["answer"])

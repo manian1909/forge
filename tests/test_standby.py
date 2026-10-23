@@ -362,3 +362,36 @@ def test_a_short_row_is_enough_for_a_sheet_but_not_for_notes():
     row = "ITEM: A\nCompany: A\nPay: 60k\nLink: u"
     assert tasks.good_item(row, page, sheet=True)[0]
     assert tasks.good_item(row, page, sheet=False)[2].startswith("answer too short")
+
+
+def test_each_job_gets_a_plain_log_file_naming_the_sites_it_touches(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("read a page")
+
+    class FakeAgent:
+        llm = object()
+        messages = []
+
+        def run(self, prompt, on_tool=None, on_result=None, **kw):
+            on_tool("fetch_url", {"url": "https://example.com/job/1"})
+            on_result("fetch_url", "Company   Acme\nStipend 60k")
+            return "done", []
+
+    done = tasks.run_one(task, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    text = Path(done["log_file"]).read_text(encoding="utf-8")
+    assert "fetch_url: https://example.com/job/1" in text and "-> 26 chars: Company Acme Stipend 60k" in text
+
+
+def test_a_worker_started_before_the_code_changed_is_replaced(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    killed, started = [], []
+    monkeypatch.setattr(tasks, "worker_pid", lambda: 4242)
+    monkeypatch.setattr(tasks, "stop_worker", lambda pid: killed.append(pid))
+
+    class P:
+        pid = 5151
+
+    monkeypatch.setattr(tasks.subprocess, "Popen", lambda *a, **k: started.append(1) or P())
+    assert tasks.start_worker() == 5151 and killed == [4242]            # no stamp file: an old worker
+    monkeypatch.setattr(tasks, "worker_pid", lambda: 5151)
+    assert tasks.start_worker() == 5151 and killed == [4242] and len(started) == 1   # stamp matches: left alone
