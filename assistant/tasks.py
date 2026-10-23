@@ -29,7 +29,7 @@ REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repea
 MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up (a dead network, not one bad page)
 SHEET_RE = re.compile(r"excel|xlsx|spreadsheet", re.I)
 LABEL_RE = re.compile(r"^[*\-\s]*([A-Za-z][\w /]{1,30}?)\s*:\s*(.+)$", re.M)
-MAX_NUDGES = 2           # times a round is sent back to open a page before the item counts as failed
+MAX_NUDGES = 2           # times a round is sent back (to open a page, or to answer in the right form) before it fails
 NUDGE = ("You have only searched. A search shows links, not the posting. Call fetch_url on one of those links now, read "
          "the page, then answer with the 'ITEM:' line and the details.")
 MIN_ITEM_CHARS = 400     # a filed item has to be a real write-up, not a one-liner
@@ -242,6 +242,10 @@ def good_item(answer, messages):
     return bool(m) and len(answer) >= MIN_ITEM_CHARS and opened_a_page(messages) and not answer.startswith("(stopped"), name
 
 
+NUDGE_FORMAT = ("That is not the form I need. Reply now with ONE item taken from the pages you opened: the first line "
+                "'ITEM: <short name>', then the details as 'Label: value' lines (the fields the task asked for), no other text.")
+
+
 def first_item(answer):
     """The model sometimes lists several items in one reply; a round files only the first."""
     starts = [m.start() for m in re.finditer(r"^\W*ITEM:", answer, re.M)]
@@ -346,10 +350,11 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 say(f"[{task['id']}] cancelled")
                 return load(task["id"])
             ok, name = good_item(answer, agent.messages)
-            if not ok and not opened_a_page(agent.messages) and task.get("nudges", 0) < MAX_NUDGES and not answer.startswith("(stopped"):
-                task["nudges"] = task.get("nudges", 0) + 1       # it only searched: send it back to open a result
-                task["messages"] = agent.messages + [{"role": "user", "content": NUDGE}]
-                log("only searched, no page opened; asking it to open one")
+            if not ok and task.get("nudges", 0) < MAX_NUDGES and not answer.startswith("(stopped"):
+                opened = opened_a_page(agent.messages)           # searched only -> open a result; opened -> answer properly
+                task["nudges"] = task.get("nudges", 0) + 1
+                task["messages"] = agent.messages + [{"role": "user", "content": NUDGE_FORMAT if opened else NUDGE}]
+                log("answer is not in the required form; asking again" if opened else "only searched, no page opened; asking it to open one")
                 save(task)
                 continue
             task["messages"], task["rounds"], task["nudges"] = [], 0, 0

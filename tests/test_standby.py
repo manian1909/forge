@@ -295,3 +295,31 @@ def test_only_the_first_item_is_filed_and_markdown_is_stripped(tmp_path):
     ws = load_workbook(next(tmp_path.glob("t2-*.xlsx"))).active
     assert task["items"] == ["Acme"] and ws.max_row == 2
     assert [c.value for c in ws[2]] == ["Acme", "60k"] and "Other" not in next(tmp_path.glob("t2-*.md")).read_text()
+
+
+def test_a_chatty_answer_after_opening_a_page_is_asked_again_in_the_right_form(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("find jobs", regular=True)
+    fetch = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+             {"role": "tool", "tool_call_id": "c", "content": "page " * 300}]
+    calls = []
+
+    class FakeAgent:
+        llm = object()
+        messages = []
+
+        def run(self, prompt, **kw):
+            calls.append("run")
+            if calls.count("run") > 1:
+                tasks.cancel(task["id"])
+            self.messages = fetch
+            return "Okay, I see you want jobs. Here is what I found in general terms.", []
+
+        def resume(self, prompt, messages, **kw):
+            calls.append("resume")
+            assert messages[-1]["content"] == tasks.NUDGE_FORMAT
+            self.messages = messages
+            return "ITEM: Acme\n" + "details " * 80, []
+
+    done = tasks.run_one(task, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    assert calls[:2] == ["run", "resume"] and done["items"] == ["Acme"]
