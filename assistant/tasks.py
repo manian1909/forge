@@ -28,6 +28,7 @@ REGULAR_GAP = 60         # seconds between items of a /regular task, so searches
 REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repeat itself (the notes file keeps all)
 MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up (a dead network, not one bad page)
 SHEET_RE = re.compile(r"excel|xlsx|spreadsheet", re.I)
+PAIR_RE = re.compile(r"^\W*Label:\s*(.+?)\s*\n\W*Value:\s*(.+)$", re.M | re.I)
 LABEL_RE = re.compile(r"^[*\-\s]*([A-Za-z][\w /]{1,30}?)\s*:\s*(.+)$", re.M)
 MAX_NUDGES = 2           # times a round is sent back (to open a page, or to answer in the right form) before it fails
 NUDGE = ("You have only searched. A search shows links, not the posting. Call fetch_url on one of those links now, read "
@@ -216,8 +217,9 @@ def turn_prompt(task):
             "(fetch_url, or its README/API with http_request) and write it up in detail: what it is, its main features, "
             "how it works, popularity or numbers, and what is notable. If the page is empty, blocked or an error, pick a "
             "different item in the same round. Start your final answer with a line 'ITEM: <short name>'. "
-            + ("Then give each detail on its own line as 'Label: value', using exactly the field names the task asks for, in "
-               "that order (if it names none, pick short ones), because the details go into a spreadsheet row. " if SHEET_RE.search(task["prompt"]) else "")
+            + ("Then give each detail on its own line written as '<field name>: <what you found>' (for example 'Price: 20'), "
+               "using exactly the field names the task asks for, in that order (if it names none, pick short ones), because "
+               "the details go into a spreadsheet row. " if SHEET_RE.search(task["prompt"]) else "")
             +
             f"Already covered, do not repeat: {seen}. Failed earlier, do not retry: {skipped}.)")
 
@@ -243,7 +245,7 @@ def good_item(answer, messages):
 
 
 NUDGE_FORMAT = ("That is not the form I need. Reply now with ONE item taken from the pages you opened: the first line "
-                "'ITEM: <short name>', then the details as 'Label: value' lines (the fields the task asked for), no other text.")
+                "'ITEM: <short name>', then one '<field name>: <what you found>' line per field the task asked for, no other text.")
 
 
 def first_item(answer):
@@ -272,6 +274,7 @@ def add_row(path, answer):
     from openpyxl import Workbook, load_workbook
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
+    answer = PAIR_RE.sub(lambda m: f"{m.group(1)}: {m.group(2)}", answer)   # 'Label: Batch' then 'Value: 2028' means 'Batch: 2028'
     row = {k.strip().title(): v.strip() for k, v in LABEL_RE.findall(answer) if k.strip().upper() != "ITEM"}
     row = {k: v.strip(" *") for k, v in row.items()}      # **Label:** value arrives with the bold markers on the value
     wb = load_workbook(path) if path.exists() else Workbook()

@@ -323,3 +323,11 @@ def test_a_chatty_answer_after_opening_a_page_is_asked_again_in_the_right_form(t
 
     done = tasks.run_one(task, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
     assert calls[:2] == ["run", "resume"] and done["items"] == ["Acme"]
+
+
+def test_label_value_pairs_become_columns(tmp_path):
+    from openpyxl import load_workbook
+    task = {"id": "t3", "prompt": "jobs into excel", "items": []}
+    tasks.add_item(task, "ITEM: Acme\nLabel: Pay  \nValue: 60k\nLabel: City\nValue: Pune", tmp_path)
+    ws = load_workbook(next(tmp_path.glob("t3-*.xlsx"))).active
+    assert [c.value for c in ws[1]] == ["Pay", "City"] and [c.value for c in ws[2]] == ["60k", "Pune"]
