@@ -229,8 +229,7 @@ def test_regular_task_files_each_item_and_forgets_the_conversation(tmp_path, mon
             self.messages = [{"role": "user", "content": prompt}] * 50 + [{"role": "tool", "content": page}]
             if n == 5:
                 tasks.cancel(task["id"])
-            return f"ITEM: project{n}
-" + "features " * 60, []
+            return f"ITEM: project{n}\n" + "features " * 60, []
 
     done = tasks.run_one(task, lambda: made.append(1) or FakeAgent(), None, lambda m: None,
                          results_dir=tmp_path / "results", sleep=lambda s: None)
