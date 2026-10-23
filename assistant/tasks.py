@@ -252,8 +252,6 @@ def add_row(path, answer):
     ws = wb.active
     header = [c.value for c in ws[1] if c.value]
     header += [k for k in row if k not in header]       # new labels become new columns on the right
-    ws.delete_rows(1)
-    ws.insert_rows(1)
     for i, h in enumerate(header, 1):
         ws.cell(1, i, h).font = Font(bold=True)
         ws.column_dimensions[get_column_letter(i)].width = 40 if h in ("Link", "Apply", "Skills") else 22
