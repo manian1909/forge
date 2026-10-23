@@ -238,10 +238,13 @@ def opened_a_page(messages):
 
 
 def good_item(answer, messages):
-    """(ok, name). ok needs an ITEM line, a real write-up, and an opened page behind it."""
+    """(ok, name, why not). ok needs an ITEM line, a real write-up, and an opened page behind it."""
     m = re.search(r"ITEM:\s*(.+)", answer)
     name = (m.group(1) if m else answer.strip().splitlines()[0] if answer.strip() else "(no answer)")[:80].strip()
-    return bool(m) and len(answer) >= MIN_ITEM_CHARS and opened_a_page(messages) and not answer.startswith("(stopped"), name
+    why = ("stopped early" if answer.startswith("(stopped") else "no ITEM line" if not m else
+           f"answer too short ({len(answer)} chars)" if len(answer) < MIN_ITEM_CHARS else
+           "no page was opened" if not opened_a_page(messages) else "")
+    return not why, name, why
 
 
 NUDGE_FORMAT = ("That is not the form I need. Reply now with ONE item taken from the pages you opened: the first line "
@@ -352,7 +355,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             if (load(task["id"]) or {}).get("status") == "cancelled":
                 say(f"[{task['id']}] cancelled")
                 return load(task["id"])
-            ok, name = good_item(answer, agent.messages)
+            ok, name, why = good_item(answer, agent.messages)
             if not ok and task.get("nudges", 0) < MAX_NUDGES and not answer.startswith("(stopped"):
                 opened = opened_a_page(agent.messages)           # searched only -> open a result; opened -> answer properly
                 task["nudges"] = task.get("nudges", 0) + 1
@@ -364,7 +367,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             if not ok:                    # empty page, blocked site, thin answer: note it and move on to a different item
                 task["bad_turns"] += 1
                 task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
-                log(f"item failed ({name}); trying another")
+                log(f"item failed ({name}): {why}; trying another")
                 if task["bad_turns"] >= MAX_BAD_TURNS:
                     task["status"], task["answer"] = "failed", f"(gave up after {task['bad_turns']} failed items in a row)"
                     log(task["answer"])
