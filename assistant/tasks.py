@@ -26,6 +26,7 @@ MAX_ROUNDS = 4           # "too many tool steps" stops that are continued before
 OPEN = ("queued", "running")
 REGULAR_GAP = 60         # seconds between items of a /regular task, so searches are not hammered
 REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repeat itself (the notes file keeps all)
+BAD_REST = 1800          # seconds to rest after MAX_BAD_TURNS failures in a row
 MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up (a dead network, not one bad page)
 SHEET_RE = re.compile(r"excel|xlsx|spreadsheet", re.I)
 PAIR_RE = re.compile(r"^\W*Label:\s*(.+?)\s*\n\W*Value:\s*(.+)$", re.M | re.I)
@@ -488,10 +489,11 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 task["bad_turns"] += 1
                 task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
                 log(f"item failed ({name}): {why}; trying another. The answer began: {' '.join(answer.split())[:160]!r}")
-                if task["bad_turns"] >= MAX_BAD_TURNS:
-                    task["status"], task["answer"] = "failed", f"(gave up after {task['bad_turns']} failed items in a row)"
-                    log(task["answer"])
-                    break
+                if task["bad_turns"] >= MAX_BAD_TURNS:     # a repeating job runs until cancelled: cool off, then keep trying
+                    log(f"{task['bad_turns']} failed items in a row; resting {BAD_REST // 60} min, then trying again")
+                    task["bad_turns"] = 0
+                    save(task)
+                    sleep(BAD_REST)
             else:
                 task["bad_turns"] = 0
                 add_item(task, answer, results_dir)
