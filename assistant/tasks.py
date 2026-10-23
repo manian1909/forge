@@ -237,13 +237,24 @@ def opened_a_page(messages):
     return False
 
 
-def good_item(answer, messages):
+FIELDS_RE = re.compile(r"(?:lines|columns|fields|headers|details)\s*:\s*([^.\n]+)", re.I)
+
+
+def requested_fields(prompt):
+    """Field names the task lists after a cue like 'details as lines:' ('' when it lists none)."""
+    m = FIELDS_RE.search(prompt)
+    names = [x.strip(" .") for x in re.split(r",|\band\b", m.group(1))] if m else []
+    return [n for n in names if 0 < len(n) <= 30] if len(names) >= 3 else []
+
+
+def good_item(answer, messages, fields=()):
     """(ok, name, why not). ok needs an ITEM line, a real write-up, and an opened page behind it."""
     m = re.search(r"ITEM:\s*(.+)", answer)
     name = (m.group(1) if m else answer.strip().splitlines()[0] if answer.strip() else "(no answer)")[:80].strip()
     why = ("stopped early" if answer.startswith("(stopped") else "no ITEM line" if not m else
            f"answer too short ({len(answer)} chars)" if len(answer) < MIN_ITEM_CHARS else
-           "no page was opened" if not opened_a_page(messages) else "")
+           "no page was opened" if not opened_a_page(messages) else
+           "missing the requested fields" if fields and sum(f.lower() in answer.lower() for f in fields) < len(fields) / 2 else "")
     return not why, name, why
 
 
@@ -355,11 +366,13 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             if (load(task["id"]) or {}).get("status") == "cancelled":
                 say(f"[{task['id']}] cancelled")
                 return load(task["id"])
-            ok, name, why = good_item(answer, agent.messages)
+            fields = requested_fields(task["prompt"]) if SHEET_RE.search(task["prompt"]) else []
+            ok, name, why = good_item(answer, agent.messages, fields)
             if not ok and task.get("nudges", 0) < MAX_NUDGES and not answer.startswith("(stopped"):
                 opened = opened_a_page(agent.messages)           # searched only -> open a result; opened -> answer properly
                 task["nudges"] = task.get("nudges", 0) + 1
-                task["messages"] = agent.messages + [{"role": "user", "content": NUDGE_FORMAT if opened else NUDGE}]
+                task["messages"] = agent.messages + [{"role": "user", "content": (NUDGE_FORMAT + (f" Use exactly these field names, one per line: {', '.join(fields)}." if fields else ""))
+                                                  if opened else NUDGE}]
                 log("answer is not in the required form; asking again" if opened else "only searched, no page opened; asking it to open one")
                 save(task)
                 continue

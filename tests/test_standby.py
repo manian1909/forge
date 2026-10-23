@@ -331,3 +331,16 @@ def test_label_value_pairs_become_columns(tmp_path):
     tasks.add_item(task, "ITEM: Acme\nLabel: Pay  \nValue: 60k\nLabel: City\nValue: Pune", tmp_path)
     ws = load_workbook(next(tmp_path.glob("t3-*.xlsx"))).active
     assert [c.value for c in ws[1]] == ["Pay", "City"] and [c.value for c in ws[2]] == ["60k", "Pune"]
+
+
+def test_requested_fields_are_read_from_the_task_and_checked():
+    assert tasks.requested_fields("Find jobs. Give these details as lines: Company, Role, Pay and Link. Skip junk.") == \
+        ["Company", "Role", "Pay", "Link"]
+    assert tasks.requested_fields("Find popular repos and summarize them") == []
+    page = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+            {"role": "tool", "tool_call_id": "c", "content": "page " * 300}]
+    fields = ["Company", "Role", "Pay", "Link"]
+    other = "ITEM: Acme\nBatch: 2028\nQualification: BE\nSalary: 1\n" + "x" * 400
+    mine = "ITEM: Acme\nCompany: Acme\nRole: SDE\nPay: 60k\nLink: u\n" + "x" * 400
+    assert tasks.good_item(other, page, fields)[2] == "missing the requested fields"
+    assert tasks.good_item(mine, page, fields)[0]
