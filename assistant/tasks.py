@@ -216,8 +216,8 @@ def turn_prompt(task):
             "(fetch_url, or its README/API with http_request) and write it up in detail: what it is, its main features, "
             "how it works, popularity or numbers, and what is notable. If the page is empty, blocked or an error, pick a "
             "different item in the same round. Start your final answer with a line 'ITEM: <short name>'. "
-            + ("Then give each detail on its own line as 'Label: value' (one line per column, e.g. Company: ..., Role: ..., "
-               "Stipend: ..., Link: ...), because the details go into a spreadsheet row. " if SHEET_RE.search(task["prompt"]) else "")
+            + ("Then give each detail on its own line as 'Label: value', using exactly the field names the task asks for, in "
+               "that order (if it names none, pick short ones), because the details go into a spreadsheet row. " if SHEET_RE.search(task["prompt"]) else "")
             +
             f"Already covered, do not repeat: {seen}. Failed earlier, do not retry: {skipped}.)")
 
@@ -242,10 +242,17 @@ def good_item(answer, messages):
     return bool(m) and len(answer) >= MIN_ITEM_CHARS and opened_a_page(messages) and not answer.startswith("(stopped"), name
 
 
+def first_item(answer):
+    """The model sometimes lists several items in one reply; a round files only the first."""
+    starts = [m.start() for m in re.finditer(r"^\W*ITEM:", answer, re.M)]
+    return answer[:starts[1]] if len(starts) > 1 else answer
+
+
 def add_item(task, answer, results_dir):
     """Append one finished item to the task's notes file; the conversation that produced it can then be dropped."""
+    answer = first_item(answer)   # one item per round
     m = re.search(r"ITEM:\s*(.+)", answer)
-    name = (m.group(1) if m else answer.strip().splitlines()[0])[:80].strip()
+    name = (m.group(1) if m else answer.strip().splitlines()[0])[:80].strip(" *")
     task["items"].append(name)
     out = (results_dir or folder()) / f"{task['id']}-{_slug(task['prompt'])}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -262,6 +269,7 @@ def add_row(path, answer):
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
     row = {k.strip().title(): v.strip() for k, v in LABEL_RE.findall(answer) if k.strip().upper() != "ITEM"}
+    row = {k: v.strip(" *") for k, v in row.items()}      # **Label:** value arrives with the bold markers on the value
     wb = load_workbook(path) if path.exists() else Workbook()
     ws = wb.active
     header = [c.value for c in ws[1] if c.value]

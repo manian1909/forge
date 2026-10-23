@@ -285,3 +285,13 @@ def test_a_round_that_only_searched_is_sent_back_to_open_a_page(tmp_path, monkey
 
     done = tasks.run_one(task, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
     assert calls == ["run", "resume", "run"] and done["items"] == ["Acme"] and done["bad_turns"] == 0
+
+
+def test_only_the_first_item_is_filed_and_markdown_is_stripped(tmp_path):
+    from openpyxl import load_workbook
+    task = {"id": "t2", "prompt": "list jobs in a spreadsheet", "items": []}
+    reply = "ITEM: Acme\n- **Company:** Acme\n- **Pay:** 60k\n\nITEM: Other\n- **Company:** Other\n- **Pay:** 1k"
+    tasks.add_item(task, reply, tmp_path)
+    ws = load_workbook(next(tmp_path.glob("t2-*.xlsx"))).active
+    assert task["items"] == ["Acme"] and ws.max_row == 2
+    assert [c.value for c in ws[2]] == ["Acme", "60k"] and "Other" not in next(tmp_path.glob("t2-*.md")).read_text()
