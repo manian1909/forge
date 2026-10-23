@@ -307,6 +307,13 @@ SHELL_HINTS = [
 ]
 
 
+# sites turn away obvious bots; look like an ordinary Chrome on Windows
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9"}
+
+
 class Toolbox:
     def __init__(self, workspace="workspace", python_timeout=60, shell_timeout=120, harden=True, sandbox=None):
         """``sandbox`` is a folder: with it, code and commands run in a low-integrity process (jail.py) that can read
@@ -509,7 +516,7 @@ class Toolbox:
         import httpx
 
         resp = httpx.get(url, follow_redirects=True, timeout=20,
-                         headers={"User-Agent": "Mozilla/5.0 (local-assistant)"})
+                         headers=BROWSER_HEADERS)
         resp.raise_for_status()
         if "html" not in resp.headers.get("content-type", "html"):
             return resp.text
