@@ -69,23 +69,39 @@ class _Rect(ctypes.Structure):
     _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
 
 
+# Windows' own full-screen overlays. The lock screen means you are away, which is when background jobs should run.
+NOT_GAMES = {"lockapp.exe", "logonui.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe"}
+
+
 def fullscreen_app():
+    """The exe name of the full-screen window in front ('?' if unknown), or '' when there is none."""
+    hwnd = _fullscreen_window()
+    if not hwnd:
+        return ""
+    pid = ctypes.c_ulong()
+    ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    name = program_name(pid.value) or "?"
+    return "" if name in NOT_GAMES else name
+
+
+def _fullscreen_window():
     """True when the window in front covers the whole screen without a title bar (a game, a full-screen video); a maximized window does not count."""
     if sys.platform != "win32":
-        return False
+        return 0
     user32 = ctypes.windll.user32
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
-        return False
+        return 0
     cls = ctypes.create_unicode_buffer(64)
     user32.GetClassNameW(hwnd, cls, 64)
     if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd"):     # the desktop and the taskbar
-        return False
+        return 0
     if user32.GetWindowLongW(hwnd, -16) & 0x00C00000:           # WS_CAPTION: a maximized window still has its title bar
-        return False
+        return 0
     r = _Rect()
     user32.GetWindowRect(hwnd, ctypes.byref(r))
-    return r.left <= 0 and r.top <= 0 and r.right >= user32.GetSystemMetrics(0) and r.bottom >= user32.GetSystemMetrics(1)
+    covers = r.left <= 0 and r.top <= 0 and r.right >= user32.GetSystemMetrics(0) and r.bottom >= user32.GetSystemMetrics(1)
+    return hwnd if covers else 0
 
 
 def program_name(pid):
@@ -195,7 +211,7 @@ class Governor:
         if game:
             return f"{game[0]} is using the GPU ({game[1]:.0f}%)"
         if full:
-            return "a full-screen app is open"
+            return "a full-screen app is open" + (f" ({full})" if isinstance(full, str) and full != "?" else "")
         if free is not None and free < (need_mb or self.pause_mb):
             return f"only {free / 1024:.1f} GB of RAM free"
         return None

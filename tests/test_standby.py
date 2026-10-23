@@ -395,3 +395,8 @@ def test_a_worker_started_before_the_code_changed_is_replaced(tmp_path, monkeypa
     assert tasks.start_worker() == 5151 and killed == [4242]            # no stamp file: an old worker
     monkeypatch.setattr(tasks, "worker_pid", lambda: 5151)
     assert tasks.start_worker() == 5151 and killed == [4242] and len(started) == 1   # stamp matches: left alone
+
+
+def test_the_lock_screen_is_not_a_full_screen_app():
+    from assistant import governor
+    assert {"lockapp.exe", "logonui.exe"} <= governor.NOT_GAMES
