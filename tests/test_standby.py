@@ -418,3 +418,24 @@ def test_a_repeating_job_parks_itself_mid_item_when_a_request_waits(tmp_path, mo
     done = tasks.run_one(regular, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
     assert done["status"] == "queued" and done["messages"] == [{"role": "user", "content": "partial work"}]
     assert tasks.next_task()["prompt"] == "quick question"
+
+
+def test_amounts_and_the_numbers_a_task_requires():
+    assert [tasks.parse_amount(x) for x in ["₹50,000/month", "1.25 Lakhs/Month", "50K–67K", "Best in Industry"]] == \
+        [50000, 125000, 50000, None]
+    task = {"id": "t9", "prompt": "find jobs with stipend above ₹50,000 per month, save in excel", "items": []}
+    row = lambda pay: f"ITEM: A\nCompany: A\nStipend: {pay}\nLink: http://a/1"
+    assert "not above 50,000" in tasks.content_problem(task, row("₹50,000/month"), None)
+    assert "not a figure" in tasks.content_problem(task, row("Best in Industry"), None)
+    assert tasks.content_problem(task, row("₹60,000/month"), None) == ""
+    assert tasks.content_problem({"id": "t8", "prompt": "list things in excel", "items": []}, row("Best in Industry"), None) == ""
+
+
+def test_the_same_posting_is_not_added_to_the_sheet_twice(tmp_path):
+    task = {"id": "t10", "prompt": "jobs into excel", "items": []}
+    reply = "ITEM: CGI\nCompany: CGI\nRole: Apprentice\nLink: http://x/cgi"
+    assert tasks.content_problem(task, reply, tmp_path) == ""
+    tasks.add_item(task, reply, tmp_path)
+    assert tasks.content_problem(task, reply, tmp_path) == "already in the sheet"
+    assert tasks.content_problem(task, reply.replace("CGI", "Cgi Group"), tmp_path) == "already in the sheet"   # same link, new name
+    assert tasks.content_problem(task, reply.replace("/cgi", "/other"), tmp_path) == ""

@@ -293,6 +293,46 @@ NUDGE_FORMAT = ("That is not the form I need. Reply now with ONE item taken from
                 "'ITEM: <short name>', then one '<field name>: <what you found>' line per field the task asked for, no other text.")
 
 
+THRESH_RE = re.compile(r"\b(above|over|more than|greater than|exceeding|at least|minimum of)\s*(?:rs\.?|inr|₹|\$|€)?\s*"
+                       r"([\d,]+(?:\.\d+)?)\s*(k|lakhs?|lacs?)?", re.I)
+MONEY_RE = re.compile(r"stipend|salary|pay|price|cost|fee|compensation|package", re.I)
+AMOUNT_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|lpa)?", re.I)
+UNIT = {"k": 1e3, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "lpa": 1e5}
+
+
+def parse_amount(text):
+    """The first amount in a text as a number ('₹50,000/month' 50000, '1.25 Lakhs' 125000); a range gives its lower end."""
+    m = AMOUNT_RE.search(text or "")
+    return float(m.group(1).replace(",", "")) * UNIT.get((m.group(2) or "").lower(), 1) if m else None
+
+
+def content_problem(task, answer, results_dir):
+    """Checks on what a sheet row says, beyond its shape: a number the task requires, and not already in the sheet."""
+    if not SHEET_RE.search(task["prompt"]):
+        return ""
+    row = parse_row(first_item(answer))
+    t = THRESH_RE.search(task["prompt"])
+    money = next((k for k in row if MONEY_RE.search(k)), None)
+    if t and money:
+        need = float(t.group(2).replace(",", "")) * UNIT.get((t.group(3) or "").lower(), 1)
+        got = parse_amount(row[money])
+        if got is None:
+            return f"{money} '{row[money][:40]}' is not a figure"
+        if got < need or (got == need and t.group(1).lower() != "at least" and t.group(1).lower() != "minimum of"):
+            return f"{money} {got:,.0f} is not {t.group(1).lower()} {need:,.0f}"
+    path = Path(task.get("sheet_file") or (results_dir or folder()) / f"{task['id']}-{_slug(task['prompt'])}.xlsx")
+    if path.exists():
+        from openpyxl import load_workbook
+        ws = load_workbook(path).active
+        head = [c.value for c in ws[1]]
+        key = lambda r: next((str(v).strip().lower() for h, v in zip(head, r) if h and str(h).lower() in ("link", "url") and v),
+                             " | ".join(str(v).strip().lower() for v in r[:2]))
+        mine = key([row.get(h, "") for h in head]) if head else ""
+        if mine and any(key(r) == mine for r in ws.iter_rows(min_row=2, values_only=True)):
+            return "already in the sheet"
+    return ""
+
+
 def first_item(answer):
     """The model sometimes lists several items in one reply; a round files only the first."""
     starts = [m.start() for m in re.finditer(r"^\W*ITEM:", answer, re.M)]
@@ -440,6 +480,9 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 log("answer is not in the required form; asking again" if opened else "only searched, no page opened; asking it to open one")
                 save(task)
                 continue
+            if ok:
+                why = content_problem(task, answer, results_dir)
+                ok = not why
             task["messages"], task["rounds"], task["nudges"] = [], 0, 0
             if not ok:                    # empty page, blocked site, thin answer: note it and move on to a different item
                 task["bad_turns"] += 1
