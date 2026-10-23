@@ -27,6 +27,8 @@ OPEN = ("queued", "running")
 REGULAR_GAP = 60         # seconds between items of a /regular task, so searches are not hammered
 REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repeat itself (the notes file keeps all)
 MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up (a dead network, not one bad page)
+SHEET_RE = re.compile(r"excel|xlsx|spreadsheet", re.I)
+LABEL_RE = re.compile(r"^[*\-\s]*([A-Za-z][\w /]{1,30}?)\s*:\s*(.+)$", re.M)
 MIN_ITEM_CHARS = 400     # a filed item has to be a real write-up, not a one-liner
 MIN_PAGE_CHARS = 800     # and some tool must have returned real content for it
 
@@ -211,6 +213,9 @@ def turn_prompt(task):
             "(fetch_url, or its README/API with http_request) and write it up in detail: what it is, its main features, "
             "how it works, popularity or numbers, and what is notable. If the page is empty, blocked or an error, pick a "
             "different item in the same round. Start your final answer with a line 'ITEM: <short name>'. "
+            + ("Then give each detail on its own line as 'Label: value' (one line per column, e.g. Company: ..., Role: ..., "
+               "Stipend: ..., Link: ...), because the details go into a spreadsheet row. " if SHEET_RE.search(task["prompt"]) else "")
+            +
             f"Already covered, do not repeat: {seen}. Failed earlier, do not retry: {skipped}.)")
 
 
@@ -233,6 +238,29 @@ def add_item(task, answer, results_dir):
     with open(out, "a", encoding="utf-8") as f:
         f.write(f"\n## {len(task['items'])}. {name}\n\n{answer.strip()}\n")
     task["result_file"] = str(out)
+    if SHEET_RE.search(task["prompt"]):
+        task["sheet_file"] = str(add_row(out.with_suffix(".xlsx"), answer))
+
+
+def add_row(path, answer):
+    """One 'Label: value' line per column. The harness writes the row, so the model never edits a workbook."""
+    from openpyxl import Workbook, load_workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+    row = {k.strip().title(): v.strip() for k, v in LABEL_RE.findall(answer) if k.strip().upper() != "ITEM"}
+    wb = load_workbook(path) if path.exists() else Workbook()
+    ws = wb.active
+    header = [c.value for c in ws[1] if c.value]
+    header += [k for k in row if k not in header]       # new labels become new columns on the right
+    ws.delete_rows(1)
+    ws.insert_rows(1)
+    for i, h in enumerate(header, 1):
+        ws.cell(1, i, h).font = Font(bold=True)
+        ws.column_dimensions[get_column_letter(i)].width = 40 if h in ("Link", "Apply", "Skills") else 22
+    ws.append([row.get(h, "") for h in header])
+    ws.freeze_panes = "A2"
+    wb.save(path)
+    return path
 
 
 def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep, ensure=None):

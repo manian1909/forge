@@ -239,3 +239,13 @@ def test_regular_task_files_each_item_and_forgets_the_conversation(tmp_path, mon
     assert done["messages"] == []                                                   # nothing carried over
     notes = Path(done["result_file"]).read_text(encoding="utf-8")
     assert "## 1. project1" in notes and "features features" in notes and "project2" not in notes
+
+
+def test_regular_task_with_excel_in_the_prompt_adds_a_row_per_item(tmp_path):
+    from openpyxl import load_workbook
+    task = {"id": "t1", "prompt": "find internships and save them in an excel", "items": []}
+    for n in (1, 2):
+        tasks.add_item(task, f"ITEM: Acme {n}\n- Company: Acme {n}\nRole: SDE intern\nStipend: 60000/month\nLink: https://x/{n}", tmp_path)
+    ws = load_workbook(next(tmp_path.glob("t1-*.xlsx"))).active
+    assert [c.value for c in ws[1]] == ["Company", "Role", "Stipend", "Link"]
+    assert [c.value for c in ws[3]] == ["Acme 2", "SDE intern", "60000/month", "https://x/2"] and ws.max_row == 3
