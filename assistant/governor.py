@@ -70,7 +70,7 @@ class _Rect(ctypes.Structure):
 
 
 def fullscreen_app():
-    """True when the window in front covers the whole screen (a game, a full-screen video), not the desktop itself."""
+    """True when the window in front covers the whole screen without a title bar (a game, a full-screen video); a maximized window does not count."""
     if sys.platform != "win32":
         return False
     user32 = ctypes.windll.user32
@@ -80,6 +80,8 @@ def fullscreen_app():
     cls = ctypes.create_unicode_buffer(64)
     user32.GetClassNameW(hwnd, cls, 64)
     if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd"):     # the desktop and the taskbar
+        return False
+    if user32.GetWindowLongW(hwnd, -16) & 0x00C00000:           # WS_CAPTION: a maximized window still has its title bar
         return False
     r = _Rect()
     user32.GetWindowRect(hwnd, ctypes.byref(r))
