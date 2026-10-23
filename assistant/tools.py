@@ -241,6 +241,18 @@ TOOL_SCHEMAS = [
          "cc": {"type": "string", "description": "optional"}},
         ["to", "subject", "body"],
     ),
+    _fn(
+        "google_tasks",
+        "The user's Google Tasks (to-do list). action: 'list' shows open tasks, 'add' creates one (title, optional notes "
+        "and due date YYYY-MM-DD), 'complete' and 'delete' need task_id from 'list', 'lists' shows the task lists. "
+        "Use it for 'add a task', 'remind me to', 'what's on my to-do list'.",
+        {"action": {"type": "string", "enum": ["lists", "list", "add", "complete", "delete"]},
+         "title": {"type": "string"}, "notes": {"type": "string"},
+         "due": {"type": "string", "description": "YYYY-MM-DD"},
+         "task_id": {"type": "string"},
+         "list_id": {"type": "string", "description": "optional; the default list when left out"}},
+        ["action"],
+    ),
 ]
 
 TOOL_NAMES = [t["function"]["name"] for t in TOOL_SCHEMAS]
@@ -253,6 +265,9 @@ def needs_confirmation(name, args=None):
     """Reading an API is like reading a page; a POST/PUT/PATCH/DELETE can change something, so it asks first."""
     if name == "http_request":
         return str((args or {}).get("method") or "GET").upper() != "GET"
+    if name == "google_tasks":
+        from .gtasks import WRITES
+        return (args or {}).get("action") in WRITES
     return name in NEEDS_CONFIRMATION
 
 
@@ -539,6 +554,10 @@ class Toolbox:
     def send_email(self, to, subject, body, cc=None):
         from . import desktop
         return desktop.send_email(to, subject, body, cc)
+
+    def google_tasks(self, action, title=None, notes=None, due=None, task_id=None, list_id=None):
+        from . import gtasks
+        return gtasks.run(lookup_key, action, title, notes, due, task_id, list_id)
 
     def http_request(self, url, method="GET", params=None, headers=None, json=None):
         import httpx

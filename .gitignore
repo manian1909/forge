@@ -56,3 +56,6 @@ providers.json
 .env
 
 CONTEXT.md
+
+# Google credentials for the Tasks connector
+mcp-google-tasks/
