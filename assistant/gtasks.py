@@ -1,10 +1,19 @@
 """Google Tasks over the REST API. Credentials (GOOGLE_CLIENT_ID / _SECRET / _REFRESH_TOKEN) come from the saved keys."""
 
+import json
+import re
+
 import httpx
 
 API = "https://tasks.googleapis.com/tasks/v1"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 WRITES = {"add", "complete", "delete"}
+# a task titled:  jarvis "do this"   (straight or curly quotes)
+PROMPT_RE = re.compile(r"""^\s*jarvis\b[\s:,-]*["“”'‘’](.+)["“”'‘’]\s*$""", re.I | re.S)
+
+
+def has_credentials(lookup_key):
+    return all(lookup_key(f"GOOGLE_{k}") for k in ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN"))
 
 
 def _access_token(lookup_key):
@@ -21,7 +30,8 @@ def _access_token(lookup_key):
     return resp.json()["access_token"]
 
 
-def run(lookup_key, action, title=None, notes=None, due=None, task_id=None, list_id=None):
+def client(lookup_key):
+    """call(method, path, **kw) -> parsed JSON, with a fresh access token."""
     headers = {"Authorization": f"Bearer {_access_token(lookup_key)}"}
 
     def call(method, path, **kw):
@@ -29,7 +39,11 @@ def run(lookup_key, action, title=None, notes=None, due=None, task_id=None, list
         if r.status_code >= 400:
             raise RuntimeError(f"Google Tasks {r.status_code}: {r.text[:300]}")
         return r.json() if r.content else {}
+    return call
 
+
+def run(lookup_key, action, title=None, notes=None, due=None, task_id=None, list_id=None):
+    call = client(lookup_key)
     if action == "lists":
         items = call("GET", "/users/@me/lists").get("items", [])
         return "\n".join(f"{i['title']}  (id {i['id']})" for i in items) or "(no task lists)"
@@ -55,3 +69,37 @@ def run(lookup_key, action, title=None, notes=None, due=None, task_id=None, list
         call("DELETE", f"/lists/{lid}/tasks/{task_id}")
         return "Deleted."
     return "Error: action must be lists, list, add, complete or delete"
+
+
+# ---------------------------------------------------------------- tasks that ask Jarvis to do something
+def prompts_waiting(lookup_key):
+    """[(google task id, list id, prompt)] for open tasks titled  jarvis "..."  in the default list."""
+    items = client(lookup_key)("GET", "/lists/@default/tasks", params={"showCompleted": "false", "maxResults": 100}).get("items", [])
+    return [(t["id"], "@default", m.group(1).strip()) for t in items
+            if (m := PROMPT_RE.match(t.get("title") or "")) and m.group(1).strip()]
+
+
+def deliver(lookup_key, google_task, prompt, answer, ok):
+    """Put the answer in the task list as a new task, then tick the task that asked for it."""
+    call = client(lookup_key)
+    call("POST", f"/lists/{google_task['list']}/tasks", json={
+        "title": ("Jarvis: " if ok else "Jarvis failed: ") + prompt[:80],
+        "notes": (answer or "(no answer)")[:8000]})          # a task's notes are capped at 8192 characters
+    call("PATCH", f"/lists/{google_task['list']}/tasks/{google_task['id']}", json={"status": "completed"})
+
+
+def seen_path():
+    from .session import forge_home
+    return forge_home() / "gtasks_seen.json"
+
+
+def load_seen():
+    try:
+        return set(json.loads(seen_path().read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
+def mark_seen(task_id):
+    seen = load_seen() | {task_id}
+    seen_path().write_text(json.dumps(sorted(seen)), encoding="utf-8")

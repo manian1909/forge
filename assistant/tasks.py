@@ -93,7 +93,12 @@ def find(prefix):
 def next_task():
     """An interrupted task first (it was running when the worker stopped), then the oldest queued one."""
     rows = all_tasks()
-    return next((t for t in rows if t["status"] == "running"), None) or next((t for t in rows if t["status"] == "queued"), None)
+    for regular in (False, True):       # a repeating job never ends, so it only gets the worker when nothing else waits
+        pool = [t for t in rows if bool(t.get("regular")) == regular]
+        found = next((t for t in pool if t["status"] == "running"), None) or next((t for t in pool if t["status"] == "queued"), None)
+        if found:
+            return found
+    return None
 
 
 def cancel(task_id):
@@ -441,6 +446,10 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 task["bad_turns"] = 0
                 add_item(task, answer, results_dir)
                 log(f"item {len(task['items'])} saved: {task['items'][-1]}")
+            if any(t["status"] in OPEN and not t.get("regular") for t in all_tasks()):
+                task["status"] = "queued"      # something else is waiting: step aside after this item, come back later
+                save(task)
+                return task
             save(task)
             sleep(REGULAR_GAP)
             continue
@@ -459,11 +468,49 @@ class Cancelled(Exception):
     pass
 
 
-def work(make_agent, hints_for, say, results_dir=None, once=False, idle=None, sleep=time.sleep, ensure=None):
+GOOGLE_EVERY = 120       # seconds between looks at the Google Tasks list
+
+
+def sync_google(say):
+    """One pass: queue every new  jarvis "..."  task, and hand finished answers back as Google Tasks."""
+    from . import gtasks
+    from .tools import lookup_key
+    if not gtasks.has_credentials(lookup_key):
+        return
+    seen = gtasks.load_seen()
+    for gid, lid, prompt in gtasks.prompts_waiting(lookup_key):
+        if gid in seen:
+            continue
+        task = add(prompt)
+        task["gtask"] = {"id": gid, "list": lid}
+        save(task)
+        gtasks.mark_seen(gid)           # after the task is on disk: a crash in between repeats the job, never loses it
+        say(f"google task -> queued {task['id']}: {prompt[:80]}")
+    for task in all_tasks():
+        if task.get("gtask") and task["status"] in ("done", "failed") and not task.get("delivered"):
+            gtasks.deliver(lookup_key, task["gtask"], task["prompt"], task["answer"], task["status"] == "done")
+            task["delivered"] = True
+            save(task)
+            say(f"google task <- answer for {task['id']} delivered and the request ticked off")
+
+
+def _google_loop(say, every):
+    while True:
+        try:
+            sync_google(say)
+        except Exception as e:  # noqa: BLE001 - offline or a bad token must not stop the worker; try again next time
+            say(f"google tasks sync failed: {type(e).__name__}: {str(e)[:150]}")
+        time.sleep(every)
+
+
+def work(make_agent, hints_for, say, results_dir=None, once=False, idle=None, sleep=time.sleep, ensure=None, google_every=GOOGLE_EVERY):
     """The standby loop. ``idle()`` is called once when the queue runs dry (the governor unloads the model there)."""
     if not claim_worker():
         say(f"another worker is already running (pid {worker_pid()})")
         return []
+    if google_every and not once:
+        import threading
+        threading.Thread(target=_google_loop, args=(say, google_every), daemon=True).start()
     done, was_busy = [], True
     try:
         while True:

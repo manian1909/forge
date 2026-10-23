@@ -1144,6 +1144,10 @@ def main(argv=None):
         ui.run_task(task)
         return
     ui.banner(server_note="ready" if ok else "")
+    from . import gtasks
+    from .tools import lookup_key
+    if gtasks.has_credentials(lookup_key):      # the worker looks at your Google Tasks every 2 minutes for  jarvis "..."  requests
+        tasks.start_worker(worker_args(args, ui.llm.model))
     bridge = None
     if not args.no_listen and load_config().get("listen", True):
         from . import voice
