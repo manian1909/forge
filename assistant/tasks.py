@@ -252,7 +252,7 @@ def good_item(answer, messages, fields=(), sheet=False):
     m = re.search(r"ITEM:\s*(.+)", answer)
     name = (m.group(1) if m else answer.strip().splitlines()[0] if answer.strip() else "(no answer)")[:80].strip()
     why = ("stopped early" if answer.startswith("(stopped") else "no ITEM line" if not m else
-           f"answer too short ({len(answer)} chars)" if len(answer) < MIN_ITEM_CHARS else
+           f"answer too short ({len(answer)} chars)" if len(answer) < MIN_ITEM_CHARS and not sheet else   # a row of short fields is fine
            "no page was opened" if not opened_a_page(messages) else
            "no 'field: value' lines to put in a row" if sheet and len(parse_row(answer)) < 2 else
            "missing the requested fields" if fields and sum(f.lower() in answer.lower() for f in fields) < len(fields) / 2 else "")

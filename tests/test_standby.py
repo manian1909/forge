@@ -354,3 +354,11 @@ def test_bold_label_with_colon_outside_is_read_and_unreadable_answers_fail():
     prose = "ITEM: A\n" + "this is a long paragraph without any fields in it " * 12
     assert tasks.good_item(prose, page, sheet=True)[2].startswith("no 'field: value'")
     assert tasks.good_item(prose, page, sheet=False)[0]
+
+
+def test_a_short_row_is_enough_for_a_sheet_but_not_for_notes():
+    page = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+            {"role": "tool", "tool_call_id": "c", "content": "page " * 300}]
+    row = "ITEM: A\nCompany: A\nPay: 60k\nLink: u"
+    assert tasks.good_item(row, page, sheet=True)[0]
+    assert tasks.good_item(row, page, sheet=False)[2].startswith("answer too short")
