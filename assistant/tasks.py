@@ -29,7 +29,7 @@ REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repea
 MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up (a dead network, not one bad page)
 SHEET_RE = re.compile(r"excel|xlsx|spreadsheet", re.I)
 PAIR_RE = re.compile(r"^\W*Label:\s*(.+?)\s*\n\W*Value:\s*(.+)$", re.M | re.I)
-LABEL_RE = re.compile(r"^[*\-\s]*([A-Za-z][\w /]{1,30}?)\s*:\s*(.+)$", re.M)
+LABEL_RE = re.compile(r"^[*\-\s]*([A-Za-z][\w /]{1,30}?)[*_]*\s*:\s*(.+)$", re.M)   # also "**Label**: value"
 MAX_NUDGES = 2           # times a round is sent back (to open a page, or to answer in the right form) before it fails
 NUDGE = ("You have only searched. A search shows links, not the posting. Call fetch_url on one of those links now, read "
          "the page, then answer with the 'ITEM:' line and the details.")
@@ -247,13 +247,14 @@ def requested_fields(prompt):
     return [n for n in names if 0 < len(n) <= 30] if len(names) >= 3 else []
 
 
-def good_item(answer, messages, fields=()):
+def good_item(answer, messages, fields=(), sheet=False):
     """(ok, name, why not). ok needs an ITEM line, a real write-up, and an opened page behind it."""
     m = re.search(r"ITEM:\s*(.+)", answer)
     name = (m.group(1) if m else answer.strip().splitlines()[0] if answer.strip() else "(no answer)")[:80].strip()
     why = ("stopped early" if answer.startswith("(stopped") else "no ITEM line" if not m else
            f"answer too short ({len(answer)} chars)" if len(answer) < MIN_ITEM_CHARS else
            "no page was opened" if not opened_a_page(messages) else
+           "no 'field: value' lines to put in a row" if sheet and len(parse_row(answer)) < 2 else
            "missing the requested fields" if fields and sum(f.lower() in answer.lower() for f in fields) < len(fields) / 2 else "")
     return not why, name, why
 
@@ -283,14 +284,19 @@ def add_item(task, answer, results_dir):
         task["sheet_file"] = str(add_row(out.with_suffix(".xlsx"), answer))
 
 
+def parse_row(answer):
+    """{column: value} from the 'field: value' lines of an answer (markdown bold is stripped)."""
+    answer = PAIR_RE.sub(lambda m: f"{m.group(1)}: {m.group(2)}", answer)   # 'Label: Batch' then 'Value: 2028' means 'Batch: 2028'
+    row = {k.strip().title(): v.strip(" *") for k, v in LABEL_RE.findall(answer) if k.strip().upper() != "ITEM"}
+    return {k: v for k, v in row.items() if v}
+
+
 def add_row(path, answer):
     """One 'Label: value' line per column. The harness writes the row, so the model never edits a workbook."""
     from openpyxl import Workbook, load_workbook
     from openpyxl.styles import Font
     from openpyxl.utils import get_column_letter
-    answer = PAIR_RE.sub(lambda m: f"{m.group(1)}: {m.group(2)}", answer)   # 'Label: Batch' then 'Value: 2028' means 'Batch: 2028'
-    row = {k.strip().title(): v.strip() for k, v in LABEL_RE.findall(answer) if k.strip().upper() != "ITEM"}
-    row = {k: v.strip(" *") for k, v in row.items()}      # **Label:** value arrives with the bold markers on the value
+    row = parse_row(answer)
     wb = load_workbook(path) if path.exists() else Workbook()
     ws = wb.active
     header = [c.value for c in ws[1] if c.value]
@@ -367,7 +373,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 say(f"[{task['id']}] cancelled")
                 return load(task["id"])
             fields = requested_fields(task["prompt"]) if SHEET_RE.search(task["prompt"]) else []
-            ok, name, why = good_item(answer, agent.messages, fields)
+            ok, name, why = good_item(answer, agent.messages, fields, bool(SHEET_RE.search(task["prompt"])))
             if not ok and task.get("nudges", 0) < MAX_NUDGES and not answer.startswith("(stopped"):
                 opened = opened_a_page(agent.messages)           # searched only -> open a result; opened -> answer properly
                 task["nudges"] = task.get("nudges", 0) + 1

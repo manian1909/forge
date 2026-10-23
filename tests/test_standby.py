@@ -344,3 +344,13 @@ def test_requested_fields_are_read_from_the_task_and_checked():
     mine = "ITEM: Acme\nCompany: Acme\nRole: SDE\nPay: 60k\nLink: u\n" + "x" * 400
     assert tasks.good_item(other, page, fields)[2] == "missing the requested fields"
     assert tasks.good_item(mine, page, fields)[0]
+
+
+def test_bold_label_with_colon_outside_is_read_and_unreadable_answers_fail():
+    assert tasks.parse_row("ITEM: A\n- **Company**: CGI\n- **Stipend**: 60k\n- Link: [x](http://y)") == \
+        {"Company": "CGI", "Stipend": "60k", "Link": "[x](http://y)"}
+    page = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+            {"role": "tool", "tool_call_id": "c", "content": "page " * 300}]
+    prose = "ITEM: A\n" + "this is a long paragraph without any fields in it " * 12
+    assert tasks.good_item(prose, page, sheet=True)[2].startswith("no 'field: value'")
+    assert tasks.good_item(prose, page, sheet=False)[0]
