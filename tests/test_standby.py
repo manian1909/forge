@@ -400,3 +400,21 @@ def test_a_worker_started_before_the_code_changed_is_replaced(tmp_path, monkeypa
 def test_the_lock_screen_is_not_a_full_screen_app():
     from assistant import governor
     assert {"lockapp.exe", "logonui.exe"} <= governor.NOT_GAMES
+
+
+def test_a_repeating_job_parks_itself_mid_item_when_a_request_waits(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    regular = tasks.add("loop forever", regular=True)
+    tasks.add("quick question")
+
+    class FakeAgent:
+        llm = object()
+        messages = []
+
+        def run(self, prompt, **kw):
+            self.journal([{"role": "user", "content": "partial work"}])      # the next model call is about to happen
+            raise AssertionError("should have stepped aside")
+
+    done = tasks.run_one(regular, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    assert done["status"] == "queued" and done["messages"] == [{"role": "user", "content": "partial work"}]
+    assert tasks.next_task()["prompt"] == "quick question"

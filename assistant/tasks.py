@@ -370,6 +370,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             raise Cancelled()
         task["messages"] = messages
         save(task)
+        if task.get("regular") and any(t["status"] in OPEN and not t.get("regular") for t in all_tasks()):
+            raise Yielded()             # a request is waiting: park this repeating job here and carry on with it later
 
     while True:
         agent = make_agent()
@@ -397,6 +399,11 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         except Cancelled:
             say(f"[{task['id']}] cancelled")
             return load(task["id"])
+        except Yielded:
+            task["status"] = "queued"
+            log("stepping aside for a waiting request; will carry on from here afterwards")
+            save(task)
+            return task
         except KeyboardInterrupt:
             log("worker stopped; the task will resume from here next time")
             raise
@@ -465,6 +472,10 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
 
 
 class Cancelled(Exception):
+    pass
+
+
+class Yielded(Exception):
     pass
 
 
