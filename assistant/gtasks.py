@@ -78,7 +78,42 @@ def prompts_waiting(lookup_key):
     """[(google task id, list id, prompt)] for open tasks titled  jarvis "..."  in the default list."""
     items = client(lookup_key)("GET", "/lists/@default/tasks", params={"showCompleted": "false", "maxResults": 100}).get("items", [])
     return [(t["id"], "@default", m.group(1).strip()) for t in items
-            if (m := PROMPT_RE.match(t.get("title") or "")) and m.group(1).strip()]
+            if (m := PROMPT_RE.match(t.get("title") or "")) and m.group(1).strip() and not REPLY_RE.match(m.group(1))]
+
+
+# ---------------------------------------------------------------- approving from the phone
+REPLY_RE = re.compile(r"^\s*(yes|y|yeah|yep|ok|okay|approve[d]?|allow|go ahead|send it|no|n|nope|deny|don'?t|cancel|stop)\s*[.!]*\s*$", re.I)
+NO_RE = re.compile(r"^\s*(no|n|nope|deny|don'?t|cancel|stop)\b", re.I)
+APPROVAL_WAIT = 600      # seconds a phone approval is waited for
+
+
+def ask_approval(lookup_key, summary, details, wait=APPROVAL_WAIT, every=15, sleep=None):
+    """Post 'Jarvis asks: ...' and wait for a  jarvis "yes"  or  jarvis "no"  task made after it. True only on a yes;
+    no answer in time counts as no. The reply and the question are both ticked off afterwards."""
+    import time
+    sleep = sleep or time.sleep
+    call = client(lookup_key)
+    ask = call("POST", "/lists/@default/tasks", json={
+        "title": f"Jarvis asks: {summary[:90]}",
+        "notes": f"{details}\n\nTo allow it, add a task:  jarvis \"yes\"\nTo refuse:  jarvis \"no\"\n"
+                 f"I wait {wait // 60} minutes; no answer means no."[:8000]})
+    asked_at = ask.get("updated", "")
+    deadline = time.time() + wait
+    answer = None
+    while answer is None and time.time() < deadline:
+        sleep(every)
+        call = client(lookup_key)                 # a fresh token: a long wait can outlive the old one
+        items = call("GET", "/lists/@default/tasks", params={"showCompleted": "false", "maxResults": 100}).get("items", [])
+        for t in sorted(items, key=lambda t: t.get("updated", "")):
+            m = PROMPT_RE.match(t.get("title") or "")
+            if m and REPLY_RE.match(m.group(1)) and t.get("updated", "") >= asked_at:   # an older 'yes' is not this answer
+                answer = not NO_RE.match(m.group(1))
+                call("PATCH", f"/lists/@default/tasks/{t['id']}", json={"status": "completed"})
+                mark_seen(t["id"])
+                break
+    verdict = "allowed" if answer else "refused" if answer is False else f"no answer in {wait // 60} minutes, so not done"
+    call("PATCH", f"/lists/@default/tasks/{ask['id']}", json={"status": "completed", "notes": f"{details}\n\n-> {verdict}"[:8000]})
+    return bool(answer)
 
 
 def deliver(lookup_key, google_task, prompt, answer, ok):

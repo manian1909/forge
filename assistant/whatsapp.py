@@ -2,11 +2,15 @@
 
 The first use opens a visible Chrome window with the QR code: scan it once from the phone (Linked devices) and the
 login stays in that profile, so later calls run without a window. Sending is always approved by the user first
-(see tools.ALWAYS_ASK); this module only checks that the chat it opened is exactly the one that was approved.
+(see tools.always_ask); this module only checks that the chat it opened is exactly the one that was approved.
 """
 
+import glob
+import os
 import re
 import time
+from contextlib import contextmanager
+from pathlib import Path
 
 from .session import forge_home
 
@@ -14,7 +18,12 @@ URL = "https://web.whatsapp.com"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 LOGIN_WAIT = 180          # seconds to scan the QR code
 CHAT_LIST = "#pane-side"
+CHAT_ROW = "#pane-side [role='row']"
 COMPOSER = "#main footer div[contenteditable='true']"
+POPUP_BUTTONS = re.compile(r"^(continue|ok|got it|close|not now|dismiss|skip)$", re.I)
+COUNTRY_CODE = "91"       # shortcut: a bare 10-digit number is taken as Indian; make it a setting if other countries matter
+MAX_FILES = 30
+UPLOAD_WAIT = 600         # seconds for files to finish uploading before the browser may close
 
 
 class NotLoggedIn(Exception):
@@ -25,6 +34,29 @@ def profile_dir():
     d = forge_home() / "whatsapp-profile"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+@contextmanager
+def profile_lock(wait=300):
+    """One Chrome per profile: a second WhatsApp action (a phone request while you type one) waits its turn."""
+    import msvcrt
+    f = open(forge_home() / "whatsapp.lock", "a+")
+    deadline = time.time() + wait
+    while True:
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            break
+        except OSError:
+            if time.time() > deadline:
+                f.close()
+                raise TimeoutError("another WhatsApp action is still running; try again in a minute")
+            time.sleep(2)
+    try:
+        yield
+    finally:
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        f.close()
 
 
 def _open(p, headless):
@@ -43,10 +75,25 @@ def _logged_in(page, seconds):
         return False
 
 
+def dismiss_popups(page):
+    """'What's new' and similar dialogs cover the page and swallow every click until they are closed."""
+    for _ in range(3):
+        dialogs = page.locator("[role='dialog']")
+        if not dialogs.count():
+            return
+        buttons = [b for b in dialogs.first.locator("button, [role='button']").all()
+                   if POPUP_BUTTONS.match((b.inner_text() or b.get_attribute("aria-label") or "").strip())]
+        if buttons:
+            buttons[0].click()
+        else:
+            page.keyboard.press("Escape")
+        time.sleep(1)
+
+
 def session(fn):
     """Run fn(page) in a logged-in WhatsApp Web. Opens a visible window for the QR code when there is no login yet."""
     from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
+    with profile_lock(), sync_playwright() as p:
         ctx, page = _open(p, headless=True)
         try:
             if not _logged_in(page, 45):
@@ -56,13 +103,14 @@ def session(fn):
                     raise NotLoggedIn("WhatsApp is not linked yet. A Chrome window showed the QR code: on your phone open "
                                       "WhatsApp > Linked devices > Link a device, scan it, then ask again.")
             time.sleep(2)                      # the chat list fills in a moment after it appears
+            dismiss_popups(page)
             return fn(page)
         finally:
             ctx.close()
 
 
 def chats(page, limit=15):
-    rows = page.locator(f"{CHAT_LIST} [role='listitem'], {CHAT_LIST} [role='row']")
+    rows = page.locator(CHAT_ROW)
     out = []
     for i in range(min(rows.count(), limit)):
         parts = [x.strip() for x in rows.nth(i).inner_text().splitlines() if x.strip()]
@@ -71,37 +119,61 @@ def chats(page, limit=15):
     return "\n".join(out) or "(no chats found)"
 
 
+TIME_RE = re.compile(r"\d{1,2}:\d\d( ?[ap]m)?|yesterday|\w+day|\d+/\d+/\d+", re.I)
+
+
 def format_chat_row(parts):
-    """['Mom', '10:32', 'see you', '2'] -> 'Mom (10:32): see you  [2 unread]'."""
+    """['IIITH', '12:35 am', '186 unread messages', 'Mess', '186', '~Harith', ':', 'SELL'] -> 'IIITH (12:35 am): ...  [186 unread]'."""
     name, rest = parts[0], parts[1:]
-    when = rest.pop(0) if rest and re.fullmatch(r"\d{1,2}:\d\d( ?[ap]m)?|yesterday|\w+day|\d+/\d+/\d+", rest[0], re.I) else ""
-    unread = rest.pop() if rest and rest[-1].isdigit() else ""
+    if rest[:1] == ["(You)"]:
+        name, rest = f"{name} (You)", rest[1:]
+    when = rest.pop(0) if rest and TIME_RE.fullmatch(rest[0]) else ""
+    unread = next((m.group(1) for x in rest if (m := re.fullmatch(r"(\d+) unread messages?", x))), "")
+    rest = [x for x in rest if not re.fullmatch(r"\d+( unread messages?)?|:", x)]
     return f"{name}{f' ({when})' if when else ''}: {' '.join(rest)[:120]}" + (f"  [{unread} unread]" if unread else "")
 
 
+def phone_number(to):
+    """'+91 90000 00002' / '9000000002' -> '919000000002'; None when `to` is a name."""
+    if not re.fullmatch(r"\+?[\d\s()-]{8,}", (to or "").strip()):
+        return None
+    digits = re.sub(r"\D", "", to)
+    return COUNTRY_CODE + digits if len(digits) == 10 else digits
+
+
+def row_names(page, limit=15):
+    """Each row's chat title ('' for headers like 'Chats' in search results), read at once without waiting on any."""
+    return page.evaluate("""(n) => [...document.querySelectorAll("#pane-side [role='row']")].slice(0, n)
+                              .map(r => r.querySelector('[title]')?.getAttribute('title') || '')""", limit)
+
+
 def open_chat(page, to):
-    """Open the chat titled exactly `to` (case and spacing aside); a phone number opens that number's chat."""
-    digits = re.sub(r"[^\d]", "", to)
-    if re.fullmatch(r"\+?[\d\s-]{8,}", to.strip()):
-        page.goto(f"{URL}/send?phone={digits}", wait_until="domcontentloaded")
-        page.wait_for_selector(COMPOSER, timeout=45000)
+    """Open the chat titled exactly `to` (case and spacing aside), or a phone number's chat. Returns its title."""
+    number = phone_number(to)
+    if number:
+        page.goto(f"{URL}/send?phone={number}", wait_until="domcontentloaded")
+        _logged_in(page, 60)
+        try:
+            page.wait_for_selector(COMPOSER, timeout=45000)
+        except Exception:  # noqa: BLE001
+            dismiss_popups(page)
+            raise LookupError(f"{to} does not seem to be on WhatsApp (no chat opened)")
         return title(page)
-    box = page.get_by_role("textbox").first          # the search box above the chat list
+    box = page.get_by_role("textbox", name=re.compile("search", re.I)).first
     box.click()
     box.fill(to)
-    time.sleep(2)
-    hits = page.locator(f"{CHAT_LIST} span[title]")
-    names = [hits.nth(i).get_attribute("title") or "" for i in range(min(hits.count(), 12))]
+    time.sleep(2.5)
+    names = row_names(page)
     exact = [i for i, n in enumerate(names) if same_name(n, to)]
     if not exact:
         raise LookupError(f"no chat named exactly {to!r}. Close matches: {', '.join(n for n in names if n)[:300] or 'none'}")
-    hits.nth(exact[0]).click()
+    page.locator(CHAT_ROW).nth(exact[0]).click()
     page.wait_for_selector(COMPOSER, timeout=20000)
     return title(page)
 
 
 def same_name(a, b):
-    norm = lambda s: " ".join((s or "").lower().split())
+    norm = lambda s: " ".join(re.sub(r"[\u202a-\u202e]", "", s or "").lower().split())
     return norm(a) == norm(b)
 
 
@@ -121,24 +193,82 @@ def read(page, chat, limit=20):
     return f"Chat: {name}\n" + ("\n".join(out) or "(no messages loaded)")
 
 
-def send(page, to, text):
+def resolve_files(files):
+    """Paths, folders or patterns ('~/Downloads/cte/*.pdf', 'Downloads\\cte') -> existing files. Relative ones start
+    from the home folder, so 'Downloads/cte/*.pdf' works as said."""
+    if isinstance(files, str):
+        files = [f for f in re.split(r"[;\n]", files) if f.strip()]
+    out = []
+    for spec in files or []:
+        spec = os.path.expandvars(os.path.expanduser(str(spec).strip().strip('"')))
+        p = Path(spec)
+        if not p.is_absolute():
+            p = Path.home() / p
+        if p.is_dir():
+            out += sorted(x for x in p.iterdir() if x.is_file())
+        else:
+            out += sorted(Path(x) for x in glob.glob(str(p)) if Path(x).is_file())
+    seen, unique = set(), []
+    for f in out:
+        if f.resolve() not in seen:
+            seen.add(f.resolve())
+            unique.append(f.resolve())
+    return unique
+
+
+NEW_ROWS_JS = """(before) => [...document.querySelectorAll('#main [data-id]')]
+    .filter(e => !before.includes(e.getAttribute('data-id')))
+    .map(e => ({text: e.innerText, busy: !!e.querySelector("[data-icon*='time'], [data-icon*='upload'], [role='progressbar']")}))"""
+
+
+def message_ids(page):
+    return page.evaluate("() => [...document.querySelectorAll('#main [data-id]')].map(e => e.getAttribute('data-id'))")
+
+
+def wait_until_sent(page, before, wanted, wait):
+    """True once a new message row shows each wanted text and none is still on its clock (queued or uploading)."""
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        time.sleep(2)
+        rows = page.evaluate(NEW_ROWS_JS, before)
+        if all(any(w in r["text"] for r in rows) for w in wanted) and not any(r["busy"] for r in rows):
+            return True
+    return False
+
+
+def attach(page, files):
+    """Send documents in the open chat and wait until every upload is done (closing the browser would cancel them)."""
+    before = message_ids(page)
+    page.locator("#main footer").get_by_role("button", name="Attach").click()
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("menuitem", name="Document").click()
+    chooser.value.set_files([str(f) for f in files])
+    page.get_by_role("button", name=re.compile(r"^Send \d+ selected", re.I)).click(timeout=60000)   # the preview's own send button
+    return wait_until_sent(page, before, [f.name for f in files], UPLOAD_WAIT)
+
+
+def send(page, to, text=None, files=()):
     name = open_chat(page, to)
-    if not (same_name(name, to) or re.sub(r"\D", "", name) == re.sub(r"\D", "", to)):
+    if not phone_number(to) and not same_name(name, to):     # a number opens that number's chat; a name must match
         raise LookupError(f"the chat that opened is {name!r}, not {to!r}; nothing was sent")
-    box = page.locator(COMPOSER)
-    box.click()
-    for i, line in enumerate(text.split("\n")):
-        if i:
-            page.keyboard.press("Shift+Enter")            # a plain Enter would send the half-written message
-        page.keyboard.insert_text(line)
-    page.keyboard.press("Enter")
-    time.sleep(3)                                          # let it leave before the browser closes
-    last = page.locator("#main .message-out").last.inner_text() if page.locator("#main .message-out").count() else ""
-    sent = text.split("\n")[0][:30] in last
-    return f"Sent to {name}." if sent else f"Typed and sent to {name}, but could not see it in the chat yet; check WhatsApp."
+    done = []
+    if files:
+        ok = attach(page, files)
+        done.append(f"{len(files)} file{'s' if len(files) > 1 else ''}" + ("" if ok else " (still uploading when I stopped waiting; check WhatsApp)"))
+    if text:
+        before = message_ids(page)
+        page.locator(COMPOSER).click()
+        for i, line in enumerate(text.split("\n")):
+            if i:
+                page.keyboard.press("Shift+Enter")            # a plain Enter would send the half-written message
+            page.keyboard.insert_text(line)
+        page.keyboard.press("Enter")
+        ok = wait_until_sent(page, before, [text.split("\n")[0][:30]], 60)
+        done.append("the message" + ("" if ok else " (not confirmed as sent yet; check WhatsApp)"))
+    return f"Sent {' and '.join(done)} to {name}."
 
 
-def run(action, chat=None, to=None, text=None, limit=20):
+def run(action, chat=None, to=None, text=None, files=None, limit=20):
     try:
         if action == "chats":
             return session(chats)
@@ -147,9 +277,30 @@ def run(action, chat=None, to=None, text=None, limit=20):
                 return "Error: read needs chat (a contact or group name, or a phone number)"
             return session(lambda page: read(page, chat, limit))
         if action == "send":
-            if not to or not text:
-                return "Error: send needs to and text"
-            return session(lambda page: send(page, to, text))
+            paths = resolve_files(files) if files else []
+            if files and not paths:
+                return f"Error: no files found for {files!r}. Give full paths or a pattern like C:\\Users\\me\\Downloads\\cte\\*.pdf"
+            if len(paths) > MAX_FILES:
+                return f"Error: {len(paths)} files; send at most {MAX_FILES} at a time"
+            if not to or not (text or paths):
+                return "Error: send needs to, and text or files"
+            return session(lambda page: send(page, to, text, paths))
         return "Error: action must be chats, read or send"
-    except (NotLoggedIn, LookupError) as e:
+    except (NotLoggedIn, LookupError, TimeoutError) as e:
         return f"Error: {e}"
+    except Exception as e:  # noqa: BLE001 - a page that changed or loaded slowly: say what failed, in one line
+        return f"Error: WhatsApp Web did not respond as expected ({type(e).__name__}: {str(e).splitlines()[0][:200]})"
+
+
+def describe_send(args):
+    """What the user approves, in words: who, which files, what text."""
+    paths = resolve_files(args.get("files")) if args.get("files") else []
+    lines = [f"to: {args.get('to', '')}"]
+    if paths:
+        lines.append(f"files ({len(paths)}):")
+        lines += [f"  {p.name}" for p in paths[:MAX_FILES]]
+    elif args.get("files"):
+        lines.append(f"files: {args['files']} (none found)")
+    if args.get("text"):
+        lines += ["", str(args["text"])]
+    return "\n".join(lines)

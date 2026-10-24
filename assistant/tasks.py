@@ -520,6 +520,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         governor = getattr(agent.llm, "governor", None)
         if governor is not None:        # also while paused for your apps, or halfway through a reply
             governor.interrupt = urgent
+        if task.get("gtask"):           # asked from the phone: approvals are asked there too
+            agent.confirm = phone_confirm(agent.confirm, log)
         if task.get("regular") and hasattr(agent, "toolbox"):
             why = task.get("skip_why", {})
             agent.toolbox.avoid = [(n, "already filed") for n in task.get("items", [])] + \
@@ -640,7 +642,28 @@ class Yielded(Exception):
     pass
 
 
-GOOGLE_EVERY = 120       # seconds between looks at the Google Tasks list
+GOOGLE_EVERY = 60        # seconds between looks at the Google Tasks list (about 1,500 calls a day; the free quota is 50,000)
+
+
+def phone_confirm(base, log):
+    """For a request that came from Google Tasks: a call that needs the user's yes (a WhatsApp message) is asked as a
+    Google Task and waits up to 10 minutes for  jarvis "yes". Everything else is decided as before."""
+    def confirm(name, args):
+        from .tools import always_ask, lookup_key
+        if not always_ask(name, args):
+            return base(name, args) if base else True
+        from . import gtasks
+        from .whatsapp import describe_send
+        details = describe_send(args)
+        log(f"asking for approval on Google Tasks: {details.splitlines()[0]}")
+        try:
+            ok = gtasks.ask_approval(lookup_key, f"send on WhatsApp {details.splitlines()[0]}", details)
+        except Exception as e:  # noqa: BLE001 - offline: no approval, so nothing is sent
+            log(f"could not ask for approval ({type(e).__name__}: {str(e)[:100]}); not sending")
+            return False
+        log("approved on the phone" if ok else "not approved; not sending")
+        return ok
+    return confirm
 
 
 def sync_google(say):

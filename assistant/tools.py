@@ -258,12 +258,14 @@ TOOL_SCHEMAS = [
     _fn(
         "whatsapp",
         "The user's WhatsApp. action 'chats' lists recent chats with unread counts, 'read' shows the last messages of "
-        "one chat, 'send' sends text to a contact, group or phone number (the user approves every message first). "
+        "one chat, 'send' sends text and/or files to a contact, group or phone number (the user approves every message first). "
         "Use the chat's exact name as 'chats' shows it.",
         {"action": {"type": "string", "enum": ["chats", "read", "send"]},
          "chat": {"type": "string", "description": "read: the contact or group name, or a phone number with country code"},
          "to": {"type": "string", "description": "send: the exact contact or group name, or a phone number with country code"},
-         "text": {"type": "string", "description": "send: the message"},
+         "text": {"type": "string", "description": "send: the message (optional when sending files)"},
+         "files": {"type": "array", "items": {"type": "string"},
+                   "description": "send: files to attach: full paths, a folder, or a pattern like C:/Users/me/Downloads/cte/*.pdf"},
          "limit": {"type": "integer", "description": "read: how many recent messages (default 20)"}},
         ["action"],
     ),
@@ -624,9 +626,9 @@ class Toolbox:
         from . import gtasks
         return gtasks.run(lookup_key, action, title, notes, due, task_id, list_id, show_done)
 
-    def whatsapp(self, action, chat=None, to=None, text=None, limit=20):
+    def whatsapp(self, action, chat=None, to=None, text=None, files=None, limit=20):
         from . import whatsapp
-        return whatsapp.run(action, chat, to, text, limit)
+        return whatsapp.run(action, chat, to, text, files, limit)
 
     def jarvis_jobs(self, number=None):
         from . import tasks

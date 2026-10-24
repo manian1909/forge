@@ -41,6 +41,54 @@ def test_an_unattended_agent_never_sends(tmp_path, monkeypatch):
 
 
 def test_chat_rows_and_names():
-    assert whatsapp.format_chat_row(["Mom", "10:32", "see you", "2"]) == "Mom (10:32): see you  [2 unread]"
-    assert whatsapp.format_chat_row(["Work", "Yesterday", "ok"]) == "Work (Yesterday): ok"
-    assert whatsapp.same_name(" mom  ", "Mom") and not whatsapp.same_name("Mom's friend", "Mom")
+    assert whatsapp.format_chat_row(["Me", "(You)", "3:24 am", "pull columbina?"]) == "Me (You) (3:24 am): pull columbina?"
+    assert whatsapp.format_chat_row(["IIITH", "12:35 am", "186 unread messages", "Mess Buy Sell", "186", "~Harith", ":",
+                                     "SELL cycle"]) == "IIITH (12:35 am): Mess Buy Sell ~Harith SELL cycle  [186 unread]"
+    assert whatsapp.same_name("‪me  ", "Me") and not whatsapp.same_name("Mom's friend", "Mom")
+    assert whatsapp.phone_number("9000000002") == "919000000002" and whatsapp.phone_number("+1 415 555 0100") == "14155550100"
+    assert whatsapp.phone_number("devansh cnd") is None
+
+
+def test_files_by_folder_or_pattern(tmp_path, monkeypatch):
+    monkeypatch.setattr(whatsapp.Path, "home", lambda: tmp_path)
+    (tmp_path / "Downloads" / "cte").mkdir(parents=True)
+    for n in ("b.pdf", "a.pdf", "notes.txt"):
+        (tmp_path / "Downloads" / "cte" / n).write_text("x")
+    assert [p.name for p in whatsapp.resolve_files(["Downloads/cte/*.pdf"])] == ["a.pdf", "b.pdf"]
+    assert len(whatsapp.resolve_files("Downloads\\cte")) == 3
+    card = whatsapp.describe_send({"to": "9000000002", "files": ["Downloads/cte/*.pdf"], "text": "lectures"})
+    assert card == "to: 9000000002\nfiles (2):\n  a.pdf\n  b.pdf\n\nlectures"
+    assert whatsapp.run("send", to="x", files=["Downloads/none/*.pdf"]).startswith("Error: no files found")
+
+
+def test_a_phone_request_is_approved_with_a_yes_task_made_after_the_question(monkeypatch, tmp_path):
+    from assistant import gtasks, tasks
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    board = [{"id": "old", "title": 'jarvis "yes"', "updated": "2026-10-25T01:00:00Z"}]   # an old yes does not count
+    done = []
+
+    def call(method, path, **kw):
+        if method == "POST":
+            return {"id": "ask", "updated": "2026-10-25T03:00:00Z"}
+        if method == "PATCH":
+            done.append(path.rsplit("/", 1)[1])
+            return {}
+        return {"items": list(board)}
+
+    monkeypatch.setattr(gtasks, "client", lambda key: call)
+    polls = []
+
+    def sleep(s):
+        polls.append(s)
+        if len(polls) == 2:
+            board.append({"id": "new", "title": 'Jarvis "Yes!"', "updated": "2026-10-25T03:02:00Z"})
+
+    assert gtasks.ask_approval(None, "send", "to: x", sleep=sleep) and done == ["new", "ask"]
+    board[:] = [{"id": "n2", "title": 'jarvis "no"', "updated": "2026-10-25T03:05:00Z"}]
+    assert not gtasks.ask_approval(None, "send", "to: x", sleep=lambda s: None)
+    assert not gtasks.ask_approval(None, "send", "to: x", wait=0, sleep=lambda s: None)       # no answer: no
+    assert gtasks.REPLY_RE.match("yes") and not gtasks.REPLY_RE.match("yes send the pdfs to mom")
+
+    monkeypatch.setattr(gtasks, "ask_approval", lambda *a, **k: True)
+    confirm = tasks.phone_confirm(lambda n, a: False, lambda m: None)
+    assert confirm("whatsapp", {"action": "send", "to": "x", "text": "hi"}) and not confirm("run_shell", {})

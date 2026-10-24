@@ -334,7 +334,7 @@ class Agent:
                         result = DISPLAY_ONLY_MSG          # text belongs in the reply, not in a shell echo (and needs no permission prompt)
                     elif self.nudge and file_via_shell(command):
                         result = FILE_VIA_SHELL_MSG
-                    elif self.guard and tainted and not user_wants_action and side_effect:
+                    elif self.guard and tainted and not user_wants_action and side_effect and not always_ask(name, args):  # those are shown to the user word for word first
                         result = BLOCKED
                     elif always_ask(name, args) and not self.confirm:
                         result = "This needs the user's approval and nobody is asking them, so it was not done."

@@ -268,7 +268,8 @@ class Jarvis:
                           theme="ansi_dark", word_wrap=True)
             name = f"write_file  {path}"
         elif always_ask(name, args):          # what you approve: who gets it and the exact words
-            body = Text(f"to: {args.get('to', '')}\n\n{args.get('text', '')}", style="white")
+            from .whatsapp import describe_send
+            body = Text(describe_send(args), style="white")
             name = "whatsapp  send message"
         else:
             body = Text(", ".join(f"{k}={v}" for k, v in args.items()) or "(no arguments)", style="white")
