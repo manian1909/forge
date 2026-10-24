@@ -42,15 +42,17 @@ def client(lookup_key):
     return call
 
 
-def run(lookup_key, action, title=None, notes=None, due=None, task_id=None, list_id=None):
+def run(lookup_key, action, title=None, notes=None, due=None, task_id=None, list_id=None, show_done=False):
     call = client(lookup_key)
     if action == "lists":
         items = call("GET", "/users/@me/lists").get("items", [])
         return "\n".join(f"{i['title']}  (id {i['id']})" for i in items) or "(no task lists)"
     lid = list_id or "@default"
     if action == "list":
-        items = call("GET", f"/lists/{lid}/tasks", params={"showCompleted": "false", "maxResults": 100}).get("items", [])
-        return "\n".join(f"- {t.get('title') or '(untitled)'}"
+        done = str(bool(show_done)).lower()      # finished tasks are 'hidden' once cleared, so both flags are needed
+        items = call("GET", f"/lists/{lid}/tasks",
+                     params={"showCompleted": done, "showHidden": done, "maxResults": 100}).get("items", [])
+        return "\n".join(f"- {'[done] ' if t.get('status') == 'completed' else ''}{t.get('title') or '(untitled)'}"
                          + (f"  due {t['due'][:10]}" if t.get("due") else "") + f"  (id {t['id']})" for t in items) \
             or "(no open tasks)"
     if action == "add":
