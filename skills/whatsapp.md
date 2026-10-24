@@ -8,8 +8,8 @@ WhatsApp is one tool, `whatsapp`. Use it directly; never copy or move files with
 - Send files: call `whatsapp` with action "send", `to`, and `files`. Files can be a folder or a pattern, and a path that
   starts with a user folder works as is: "downloads/cte/*.pdf" means the cte folder inside Downloads.
   "open downloads, then the folder cte, send the pdfs" is just files ["downloads/cte/*.pdf"]; opening the folder is not needed.
-- "any 2 pdfs" / "the first 3 files": call `list_dir` on the folder (for example "downloads/cte"), pick that many file names
-  from it, then send them as full paths: files ["downloads/cte/a.pdf", "downloads/cte/b.pdf"].
+- "any 2 pdfs" / "3 files": add `count` with that number: files ["downloads/cte/*.pdf"], count 2. Without a number in the
+  request, leave count out and every matching file is sent.
 - Who: if the user gave a phone number, `to` is the number ("ravi 9000000001" -> to "9000000001"). Otherwise use the chat's
   exact name; if unsure, call `whatsapp` with action "chats" first and copy the name from there.
 - Send text: action "send" with `to` and `text`. Files and text can go in one call.

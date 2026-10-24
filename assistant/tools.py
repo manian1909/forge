@@ -267,6 +267,7 @@ TOOL_SCHEMAS = [
          "text": {"type": "string", "description": "send: the message (optional when sending files)"},
          "files": {"type": "array", "items": {"type": "string"},
                    "description": "send: files to attach: full paths, a folder, or a pattern like C:/Users/me/Downloads/cte/*.pdf"},
+         "count": {"type": "integer", "description": "send: only this many of the matching files, when the user said a number ('any 2 pdfs' -> 2)"},
          "limit": {"type": "integer", "description": "read: how many recent messages (default 20)"}},
         ["action"],
     ),
@@ -661,9 +662,9 @@ class Toolbox:
         from . import gtasks
         return gtasks.run(lookup_key, action, title, notes, due, task_id, list_id, show_done)
 
-    def whatsapp(self, action, chat=None, to=None, text=None, files=None, limit=20):
+    def whatsapp(self, action, chat=None, to=None, text=None, files=None, limit=20, count=None):
         from . import whatsapp
-        return whatsapp.run(action, chat, to, text, files, limit)
+        return whatsapp.run(action, chat, to, text, files, limit, count)
 
     def jarvis_jobs(self, number=None):
         from . import tasks

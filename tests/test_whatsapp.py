@@ -138,3 +138,15 @@ def test_the_whatsapp_recipe_comes_with_file_sending_requests():
     names = lambda text: [s.name for s in skills.match(text, skills.load_skills())]
     assert "whatsapp" in names("open my downloads folder then there is a folder named cte , from it send 2 pdf to ravi 9000000001")
     assert "whatsapp" in names("send hii to devansh on whatsapp") and "whatsapp" not in names("find internships and save in excel")
+
+
+def test_count_sends_only_that_many(tmp_path, monkeypatch):
+    for n in ("a.pdf", "b.pdf", "c.pdf"):
+        (tmp_path / n).write_text("x")
+    card = whatsapp.describe_send({"to": "9000000001", "files": [str(tmp_path / "*.pdf")], "count": 2})
+    assert card == "to: 9000000001\nfiles (2):\n  a.pdf\n  b.pdf"
+    sent = []
+    monkeypatch.setattr(whatsapp, "session", lambda fn: sent.append(fn) or "ok")
+    monkeypatch.setattr(whatsapp, "send", lambda page, to, text, paths: [p.name for p in paths])
+    whatsapp.run("send", to="9000000001", files=[str(tmp_path / "*.pdf")], count=2)
+    assert sent[0](None) == ["a.pdf", "b.pdf"]

@@ -270,7 +270,7 @@ def send(page, to, text=None, files=()):
     return f"Sent {' and '.join(done)} to {name}."
 
 
-def run(action, chat=None, to=None, text=None, files=None, limit=20):
+def run(action, chat=None, to=None, text=None, files=None, limit=20, count=None):
     try:
         if action == "chats":
             return session(chats)
@@ -279,7 +279,7 @@ def run(action, chat=None, to=None, text=None, files=None, limit=20):
                 return "Error: read needs chat (a contact or group name, or a phone number)"
             return session(lambda page: read(page, chat, limit))
         if action == "send":
-            paths = resolve_files(files) if files else []
+            paths = (resolve_files(files) if files else [])[:count or None]     # 'any 2 pdfs': the first two
             if files and not paths:
                 return f"Error: no files found for {files!r}. Give full paths or a pattern like C:\\Users\\me\\Downloads\\cte\\*.pdf"
             if len(paths) > MAX_FILES:
@@ -296,7 +296,7 @@ def run(action, chat=None, to=None, text=None, files=None, limit=20):
 
 def describe_send(args):
     """What the user approves, in words: who, which files, what text."""
-    paths = resolve_files(args.get("files")) if args.get("files") else []
+    paths = (resolve_files(args.get("files")) if args.get("files") else [])[:args.get("count") or None]
     lines = [f"to: {args.get('to', '')}"]
     if paths:
         lines.append(f"files ({len(paths)}):")
