@@ -102,3 +102,14 @@ def test_a_folder_path_starting_with_a_known_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "known_folder", lambda name: tmp_path if name == "downloads" else None)
     assert desktop.resolve_folder("downloads/cte") == tmp_path / "cte" and desktop.resolve_folder("downloads/nope") is None
     assert [p.name for p in whatsapp.resolve_files(["downloads/cte/*.pdf"])] == ["l1.pdf"]
+
+
+def test_reading_a_user_folder_by_a_relative_name(tmp_path, monkeypatch):
+    from assistant import desktop
+    home = tmp_path / "dl"
+    (home / "cte").mkdir(parents=True)
+    (home / "cte" / "l1.pdf").write_text("x")
+    monkeypatch.setattr(desktop, "known_folder", lambda name: home if name == "downloads" else None)
+    box = Toolbox(tmp_path / "ws")
+    assert "l1.pdf" in box.list_dir("downloads/cte") and box.read_file("downloads/cte/l1.pdf").endswith("x")
+    assert box._resolve("downloads/new.txt") == tmp_path / "ws" / "downloads" / "new.txt"     # writes stay in the workspace

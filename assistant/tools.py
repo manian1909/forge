@@ -378,6 +378,20 @@ class Toolbox:
         p = Path(os.path.expanduser(path))
         return p if p.is_absolute() else self.workspace / p
 
+    def _resolve_existing(self, path):
+        """For reading: a relative path missing from the workspace may mean a user folder ('downloads/cte')."""
+        target = self._resolve(path)
+        if self.harden and not target.exists() and not Path(os.path.expanduser(path or ".")).is_absolute():
+            from .desktop import resolve_folder
+            found = resolve_folder(path)
+            if found:
+                return found
+            parent, name = os.path.split(path.replace("\\", "/").rstrip("/"))
+            base = resolve_folder(parent) if parent else None
+            if base and (base / name).exists():
+                return base / name
+        return target
+
     def _display(self, path):
         try:
             return str(path.resolve().relative_to(self.workspace))
@@ -479,14 +493,14 @@ class Toolbox:
         return out
 
     def read_file(self, path):
-        target = self._resolve(path)
+        target = self._resolve_existing(path)
         if target.suffix.lower() == ".docx" and target.is_file() and zipfile.is_zipfile(target):
             return docx_to_text(target)
         return target.read_text(encoding="utf-8", errors="replace")
 
     def read_pdf(self, path, pages="1-6"):
         from . import vision
-        target = self._resolve(path)
+        target = self._resolve_existing(path)
         if not target.is_file():
             return f"Error: {self._display(target)} not found"
         return vision.read_pdf(target, pages, self.workspace / "figures")
@@ -511,7 +525,7 @@ class Toolbox:
         return f"Wrote {len(content)} chars to {self._display(target)}"
 
     def list_dir(self, path="."):
-        target = self._resolve(path)
+        target = self._resolve_existing(path)
         depth = 3 if self.harden else 1  # show subfolders too, so a file inside docs/deep/ is not invisible
         lines = []
 
