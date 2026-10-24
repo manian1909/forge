@@ -284,6 +284,11 @@ def resolve_folder(spec):
     if re.match(r"^[a-z]:[\\/]|^\\\\|^~|%\w+%", text, re.I):
         p = Path(os.path.expandvars(os.path.expanduser(text)))
         return p if p.is_dir() else None
+    parts = [x for x in re.split(r"[\\/]+", text) if x]
+    if len(parts) > 1:                     # 'downloads/cte': a folder we know, then the path inside it
+        base = resolve_folder(parts[0])
+        p = base.joinpath(*parts[1:]) if base else None
+        return p if p and p.is_dir() else None
     m = re.fullmatch(r"([a-z]):?(?: ?drive)?", low) or re.fullmatch(r"(?:drive )([a-z])", low)
     if m and Path(f"{m.group(1).upper()}:\\").exists():
         return Path(f"{m.group(1).upper()}:\\")

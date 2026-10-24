@@ -50,7 +50,8 @@ def test_chat_rows_and_names():
 
 
 def test_files_by_folder_or_pattern(tmp_path, monkeypatch):
-    monkeypatch.setattr(whatsapp.Path, "home", lambda: tmp_path)
+    from assistant import desktop
+    monkeypatch.setattr(desktop, "known_folder", lambda name: tmp_path / "Downloads" if name == "downloads" else None)
     (tmp_path / "Downloads" / "cte").mkdir(parents=True)
     for n in ("b.pdf", "a.pdf", "notes.txt"):
         (tmp_path / "Downloads" / "cte" / n).write_text("x")
@@ -92,3 +93,12 @@ def test_a_phone_request_is_approved_with_a_yes_task_made_after_the_question(mon
     monkeypatch.setattr(gtasks, "ask_approval", lambda *a, **k: True)
     confirm = tasks.phone_confirm(lambda n, a: False, lambda m: None)
     assert confirm("whatsapp", {"action": "send", "to": "x", "text": "hi"}) and not confirm("run_shell", {})
+
+
+def test_a_folder_path_starting_with_a_known_folder(tmp_path, monkeypatch):
+    from assistant import desktop
+    (tmp_path / "cte").mkdir()
+    (tmp_path / "cte" / "l1.pdf").write_text("x")
+    monkeypatch.setattr(desktop, "known_folder", lambda name: tmp_path if name == "downloads" else None)
+    assert desktop.resolve_folder("downloads/cte") == tmp_path / "cte" and desktop.resolve_folder("downloads/nope") is None
+    assert [p.name for p in whatsapp.resolve_files(["downloads/cte/*.pdf"])] == ["l1.pdf"]

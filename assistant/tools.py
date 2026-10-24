@@ -259,7 +259,8 @@ TOOL_SCHEMAS = [
         "whatsapp",
         "The user's WhatsApp. action 'chats' lists recent chats with unread counts, 'read' shows the last messages of "
         "one chat, 'send' sends text and/or files to a contact, group or phone number (the user approves every message first). "
-        "Use the chat's exact name as 'chats' shows it.",
+        "Use the chat's exact name as 'chats' shows it. To send files from a folder, pass the folder or a pattern in "
+        "files (like downloads/cte/*.pdf) directly; there is no need to open or list the folder first.",
         {"action": {"type": "string", "enum": ["chats", "read", "send"]},
          "chat": {"type": "string", "description": "read: the contact or group name, or a phone number with country code"},
          "to": {"type": "string", "description": "send: the exact contact or group name, or a phone number with country code"},

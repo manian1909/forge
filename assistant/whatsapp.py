@@ -202,8 +202,11 @@ def resolve_files(files):
     for spec in files or []:
         spec = os.path.expandvars(os.path.expanduser(str(spec).strip().strip('"')))
         p = Path(spec)
-        if not p.is_absolute():
-            p = Path.home() / p
+        if not p.is_absolute():                # 'downloads/cte/*.pdf': the first part is a folder like Downloads
+            from .desktop import resolve_folder
+            first, *rest = re.split(r"[\\/]+", spec)
+            base = resolve_folder(first) if rest else None
+            p = base.joinpath(*rest) if base else Path.home() / p
         if p.is_dir():
             out += sorted(x for x in p.iterdir() if x.is_file())
         else:
