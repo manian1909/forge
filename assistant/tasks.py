@@ -376,6 +376,45 @@ def content_problem(task, answer, results_dir):
         mine = key([row.get(h, "") for h in head]) if head else ""
         if mine and any(key(r) == mine for r in ws.iter_rows(min_row=2, values_only=True)):
             return "already in the sheet"
+    return link_problem(task, row, money if t else None, years)
+
+
+LINK_KEYS = ("link", "url", "apply link", "posting link", "source")
+
+
+def fetch_page(url):
+    """The page text, or '' when it will not open (tried three times: this laptop's DNS drops out now and then)."""
+    from .tools import Toolbox
+    for attempt in range(3):
+        try:
+            text = Toolbox(folder()).fetch_url(url)
+            if len(text) > 200:
+                return text
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(5 * (attempt + 1))
+    return ""
+
+
+def link_problem(task, row, money, years):
+    """Open the row's link ourselves: the posting must be there, with the pay figure and the year the task asks for.
+    This is what keeps a row honest when the model mixes up postings or copies a number from the wrong one."""
+    link = next((row[k] for k in row if k.lower() in LINK_KEYS), "")
+    url = re.search(r"https?://\S+", link)
+    if not url:
+        wanted = [f.lower() for f in requested_fields(task["prompt"])]
+        return f"no web link given ({link[:40] or 'empty'})" if any(f in LINK_KEYS for f in wanted) else ""
+    page = fetch_page(url.group(0).rstrip(").,>"))
+    if not page:
+        return f"its link {url.group(0)[:80]} did not open"
+    if money:
+        stated = parse_amount(row[money])
+        on_page = {float(m.group(1).replace(",", "")) * UNIT.get((m.group(2) or "").lower(), 1)
+                   for m in AMOUNT_RE.finditer(page) if m.group(1).strip(",")}
+        if not any(abs(v - stated) <= stated * 0.01 for v in on_page):
+            return f"its link does not show the {money.lower()} {row[money][:30]!r}; the figure must come from the posting itself"
+    if years and not any(y in page for y in years):
+        return f"its link does not mention {', '.join(sorted(years))}"
     return ""
 
 
@@ -415,6 +454,7 @@ def add_item(task, answer, results_dir):
 def parse_row(answer):
     """{column: value} from the 'field: value' lines of an answer (markdown bold is stripped)."""
     answer = PAIR_RE.sub(lambda m: f"{m.group(1)}: {m.group(2)}", answer)   # 'Label: Batch' then 'Value: 2028' means 'Batch: 2028'
+    answer = re.sub(r"\[[^\]]*\]\((https?://[^)\s]+)\)", r"\1", answer)    # '[Apply](https://...)' keeps the address
     row = {k.strip().title(): v.strip(" *") for k, v in LABEL_RE.findall(answer) if k.strip().upper() != "ITEM"}
     return {k: v for k, v in row.items() if v}
 
@@ -468,12 +508,18 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             raise Cancelled()
         task["messages"] = messages
         save(task)
+        urgent()
+
+    def urgent():
         if task.get("regular") and any(t["status"] in OPEN and not t.get("regular") for t in all_tasks()):
             raise Yielded()             # a request is waiting: park this repeating job here and carry on with it later
 
     while True:
         agent = make_agent()
         agent.journal = journal
+        governor = getattr(agent.llm, "governor", None)
+        if governor is not None:        # also while paused for your apps, or halfway through a reply
+            governor.interrupt = urgent
         if task.get("regular") and hasattr(agent, "toolbox"):
             why = task.get("skip_why", {})
             agent.toolbox.avoid = [(n, "already filed") for n in task.get("items", [])] + \

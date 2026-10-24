@@ -16,6 +16,15 @@ from assistant.agent import Agent  # noqa: E402
 from assistant.governor import GovernedLLM, Governor  # noqa: E402
 from assistant.tools import Toolbox  # noqa: E402
 
+PAGE = "Stipend: 60,000 70,000 80,000 1,10,000 per month, or 12 LPA. Open to the 2027 and 2028 batch. " * 5
+
+
+@pytest.fixture(autouse=True)
+def posting_pages(monkeypatch):
+    """Rows are checked against their linked page; tests get this page instead of the network."""
+    monkeypatch.setattr(tasks, "fetch_page", lambda url: PAGE)
+
+
 STATS = {"tokens": 1, "tokens_per_sec": 1.0, "time_to_first_token": 0.0}
 FREE, GAME = (8000, set(), False), (8000, {"game.exe"}, False)
 
@@ -348,7 +357,7 @@ def test_requested_fields_are_read_from_the_task_and_checked():
 
 def test_bold_label_with_colon_outside_is_read_and_unreadable_answers_fail():
     assert tasks.parse_row("ITEM: A\n- **Company**: CGI\n- **Stipend**: 60k\n- Link: [x](http://y)") == \
-        {"Company": "CGI", "Stipend": "60k", "Link": "[x](http://y)"}
+        {"Company": "CGI", "Stipend": "60k", "Link": "http://y"}
     page = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
             {"role": "tool", "tool_call_id": "c", "content": "page " * 300}]
     prose = "ITEM: A\n" + "this is a long paragraph without any fields in it " * 12
@@ -514,3 +523,37 @@ def test_a_yearly_figure_is_compared_per_month_and_the_required_year_must_be_lis
     assert "does not include 2028" in tasks.content_problem(task, row.format("₹1,10,000 / Month", "2025, 2026 Batch", 2), tmp_path)
     assert tasks.content_problem(task, row.format("₹1,10,000 / Month", "2027 and 2028 batch", 3), tmp_path) == ""
     assert tasks.content_problem(task, row.format("₹12 LPA", "BTech students", 4), tmp_path) == ""   # 1 lakh a month
+
+
+def test_a_row_is_checked_against_its_own_link(monkeypatch, tmp_path):
+    task = {"id": "t10", "items": [], "prompt": "Find internships for the 2028 batch with stipend above ₹50,000 per month. "
+                                                "Give these details as lines: Company, Stipend, Link. Save them in excel."}
+    row = "ITEM: X\nCompany: X\nStipend: {}\nLink: {}"
+    assert tasks.content_problem(task, row.format("₹1,10,000 / Month", "[Apply](https://x/1)"), tmp_path) == ""
+    assert "does not show the stipend" in tasks.content_problem(task, row.format("₹95,000 / Month", "https://x/2"), tmp_path)
+    assert tasks.content_problem(task, row.format("₹1,10,000 / Month", "Apply online"), tmp_path).startswith("no web link")
+    monkeypatch.setattr(tasks, "fetch_page", lambda url: "Stipend 1,10,000 a month, open to 2026 graduates. " * 9)
+    assert tasks.content_problem(task, row.format("₹1,10,000 / Month", "https://x/3"), tmp_path) == "its link does not mention 2028"
+    monkeypatch.setattr(tasks, "fetch_page", lambda url: "")
+    assert "did not open" in tasks.content_problem(task, row.format("₹1,10,000 / Month", "https://x/4"), tmp_path)
+    assert tasks.parse_row(row.format("1", "[Apply](https://x/5)"))["Link"] == "https://x/5"
+
+
+def test_a_waiting_request_takes_over_from_a_paused_repeating_job(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    job = tasks.add("find jobs", regular=True)
+    g = governor((8000, {"game.exe"}, False))         # paused for a game, for as long as the game runs
+
+    class FakeAgent:
+        messages = []
+
+        def __init__(self):
+            self.llm = GovernedLLM(type("L", (), {"chat": lambda *a, **k: ("x", [], STATS)})(), g)
+
+        def run(self, prompt, **kw):
+            tasks.add("say hi")                           # a request arrives while the job is paused
+            self.llm.chat([])
+            raise AssertionError("should have handed over")
+
+    done = tasks.run_one(job, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    assert done["status"] == "queued" and tasks.next_task()["prompt"] == "say hi"
