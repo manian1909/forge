@@ -93,6 +93,10 @@ def ask_approval(lookup_key, summary, details, wait=APPROVAL_WAIT, every=15, sle
     import time
     sleep = sleep or time.sleep
     call = client(lookup_key)
+    open_now = call("GET", "/lists/@default/tasks", params={"showCompleted": "false", "maxResults": 100}).get("items", [])
+    for t in open_now:                  # one question at a time: one left open by a restart is out of date
+        if (t.get("title") or "").startswith("Jarvis asks:"):
+            call("PATCH", f"/lists/@default/tasks/{t['id']}", json={"status": "completed"})
     ask = call("POST", "/lists/@default/tasks", json={
         "title": f"Jarvis asks: {summary[:90]}",
         "notes": f"{details}\n\nTo allow it, add a task:  jarvis \"yes\"\nTo refuse:  jarvis \"no\"\n"

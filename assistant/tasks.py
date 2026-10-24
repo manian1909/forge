@@ -648,10 +648,15 @@ GOOGLE_EVERY = 60        # seconds between looks at the Google Tasks list (about
 def phone_confirm(base, log):
     """For a request that came from Google Tasks: a call that needs the user's yes (a WhatsApp message) is asked as a
     Google Task and waits up to 10 minutes for  jarvis "yes". Everything else is decided as before."""
+    refused = []
+
     def confirm(name, args):
         from .tools import always_ask, lookup_key
         if not always_ask(name, args):
             return base(name, args) if base else True
+        if refused:                     # you said no: the model trying again does not ask again
+            log("already refused in this job; not asking again")
+            return False
         from . import gtasks
         from .whatsapp import describe_send
         details = describe_send(args)
@@ -662,6 +667,8 @@ def phone_confirm(base, log):
             log(f"could not ask for approval ({type(e).__name__}: {str(e)[:100]}); not sending")
             return False
         log("approved on the phone" if ok else "not approved; not sending")
+        if not ok:
+            refused.append(details)
         return ok
     return confirm
 

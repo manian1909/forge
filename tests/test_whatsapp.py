@@ -150,3 +150,12 @@ def test_count_sends_only_that_many(tmp_path, monkeypatch):
     monkeypatch.setattr(whatsapp, "send", lambda page, to, text, paths: [p.name for p in paths])
     whatsapp.run("send", to="9000000001", files=[str(tmp_path / "*.pdf")], count=2)
     assert sent[0](None) == ["a.pdf", "b.pdf"]
+
+
+def test_after_a_no_the_same_job_does_not_ask_again(monkeypatch):
+    from assistant import gtasks, tasks
+    asked = []
+    monkeypatch.setattr(gtasks, "ask_approval", lambda *a, **k: asked.append(a) and False)
+    confirm = tasks.phone_confirm(None, lambda m: None)
+    send = {"action": "send", "to": "9000000001", "text": "hi"}
+    assert not confirm("whatsapp", send) and not confirm("whatsapp", send) and len(asked) == 1
