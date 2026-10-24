@@ -252,7 +252,7 @@ def test_regular_task_with_excel_in_the_prompt_adds_a_row_per_item(tmp_path):
     task = {"id": "t1", "prompt": "find internships and save them in an excel", "items": []}
     for n in (1, 2):
         tasks.add_item(task, f"ITEM: Acme {n}\n- Company: Acme {n}\nRole: SDE intern\nStipend: 60000/month\nLink: https://x/{n}", tmp_path)
-    ws = load_workbook(next(tmp_path.glob("t1-*.xlsx"))).active
+    ws = load_workbook(next(tmp_path.glob("*.xlsx"))).active
     assert [c.value for c in ws[1]] == ["Company", "Role", "Stipend", "Link"]
     assert [c.value for c in ws[3]] == ["Acme 2", "SDE intern", "60000/month", "https://x/2"] and ws.max_row == 3
 
@@ -292,9 +292,9 @@ def test_only_the_first_item_is_filed_and_markdown_is_stripped(tmp_path):
     task = {"id": "t2", "prompt": "list jobs in a spreadsheet", "items": []}
     reply = "ITEM: Acme\n- **Company:** Acme\n- **Pay:** 60k\n\nITEM: Other\n- **Company:** Other\n- **Pay:** 1k"
     tasks.add_item(task, reply, tmp_path)
-    ws = load_workbook(next(tmp_path.glob("t2-*.xlsx"))).active
+    ws = load_workbook(next(tmp_path.glob("*.xlsx"))).active
     assert task["items"] == ["Acme"] and ws.max_row == 2
-    assert [c.value for c in ws[2]] == ["Acme", "60k"] and "Other" not in next(tmp_path.glob("t2-*.md")).read_text()
+    assert [c.value for c in ws[2]] == ["Acme", "60k"] and "Other" not in next(tmp_path.glob("*.md")).read_text()
 
 
 def test_a_chatty_answer_after_opening_a_page_is_asked_again_in_the_right_form(tmp_path, monkeypatch):
@@ -329,7 +329,7 @@ def test_label_value_pairs_become_columns(tmp_path):
     from openpyxl import load_workbook
     task = {"id": "t3", "prompt": "jobs into excel", "items": []}
     tasks.add_item(task, "ITEM: Acme\nLabel: Pay  \nValue: 60k\nLabel: City\nValue: Pune", tmp_path)
-    ws = load_workbook(next(tmp_path.glob("t3-*.xlsx"))).active
+    ws = load_workbook(next(tmp_path.glob("*.xlsx"))).active
     assert [c.value for c in ws[1]] == ["Pay", "City"] and [c.value for c in ws[2]] == ["60k", "Pune"]
 
 
@@ -439,3 +439,67 @@ def test_the_same_posting_is_not_added_to_the_sheet_twice(tmp_path):
     assert tasks.content_problem(task, reply, tmp_path) == "already in the sheet"
     assert tasks.content_problem(task, reply.replace("CGI", "Cgi Group"), tmp_path) == "already in the sheet"   # same link, new name
     assert tasks.content_problem(task, reply.replace("/cgi", "/other"), tmp_path) == ""
+
+
+def test_a_rejected_item_is_sent_back_with_the_reason_and_the_same_task_shares_one_sheet(tmp_path, monkeypatch):
+    from openpyxl import load_workbook
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    prompt = "Find internships with stipend above 50,000. Save in excel. Details as lines: Company, Stipend, Link"
+    fetch = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+             {"role": "tool", "tool_call_id": "c", "content": "page " * 300}]
+    row = "ITEM: {0} Labs Intern\nCompany: {0}\nStipend: {1}\nLink: https://x/{0}"
+    seen = []
+
+    def fake(task, replies):
+        class FakeAgent:
+            llm = object()
+            messages = []
+
+            def run(self, prompt, **kw):
+                self.messages = fetch
+                if not replies:                      # the next round after the last reply: stop the job
+                    tasks.cancel(task["id"])
+                    return "(nothing)", []
+                return replies.pop(0), []
+
+            def resume(self, prompt, messages, **kw):
+                seen.append(messages[-1]["content"])
+                self.messages = messages
+                return replies.pop(0), []
+        return FakeAgent
+
+    first = tasks.add(prompt, regular=True)
+    tasks.run_one(first, fake(first, [row.format("Cgi", "Best in Industry"), row.format("Acme", "60,000")]),
+                  None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    assert "'Cgi Labs Intern' cannot be used: Stipend 'Best in Industry' is not a figure" in seen[0]
+    second = tasks.add(prompt, regular=True)                 # same task again, a new job: same sheet, old names remembered
+    second["skipped"], second["skip_why"] = ["Cgi Labs Intern"], {"Cgi Labs Intern": "no figure"}
+    tasks.save(second)
+    tasks.run_one(second, fake(second, [row.format("Cgi", "70,000"), row.format("Beta", "80,000")]),
+                  None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    assert "already filed or rejected earlier" in seen[1]
+    sheets = list((tmp_path / "r").glob("*.xlsx"))
+    assert len(sheets) == 1
+    assert [r[0] for r in load_workbook(sheets[0]).active.iter_rows(min_row=2, values_only=True)] == ["Acme", "Beta"]
+    assert "2 items filed" not in tasks.describe() and "repeating, 1 items filed" in tasks.describe()
+    assert "items filed: 1 (Beta Labs Intern)" in tasks.describe(len(tasks.all_tasks()))
+
+
+def test_search_retries_dropouts_flags_repeats_and_names_already_tried(monkeypatch, tmp_path):
+    import ddgs
+    calls = []
+
+    class FakeDDGS:
+        def text(self, query, max_results=5):
+            calls.append(query)
+            if len(calls) == 1:
+                raise ddgs.exceptions.DDGSException("DNSError: error resolving DNS")
+            return [{"title": "CGI Java AI Apprentice drive", "href": "https://x", "body": "stipend best in industry"}]
+
+    monkeypatch.setattr(ddgs, "DDGS", FakeDDGS)
+    monkeypatch.setattr("assistant.tools.time.sleep", lambda s: None)
+    box = Toolbox(tmp_path)
+    box.avoid = [("CGI Java AI Apprentice Off Campus Drive 2026", "stipend not a figure")]
+    out = box.web_search("interns")
+    assert len(calls) == 2 and out.startswith("[Already done or rejected") and "stipend not a figure" in out
+    assert "already ran this exact search" in box.web_search("Interns ")

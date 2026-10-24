@@ -31,7 +31,7 @@ MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up
 SHEET_RE = re.compile(r"excel|xlsx|spreadsheet", re.I)
 PAIR_RE = re.compile(r"^\W*Label:\s*(.+?)\s*\n\W*Value:\s*(.+)$", re.M | re.I)
 LABEL_RE = re.compile(r"^[*\-\s]*([A-Za-z][\w /]{1,30}?)[*_]*\s*:\s*(.+)$", re.M)   # also "**Label**: value"
-MAX_NUDGES = 2           # times a round is sent back (to open a page, or to answer in the right form) before it fails
+MAX_NUDGES = 3           # times a round is sent back (to open a page, or to answer in the right form) before it fails
 NUDGE = ("You have only searched. A search shows links, not the posting. Call fetch_url on one of those links now, read "
          "the page, then answer with the 'ITEM:' line and the details.")
 MIN_ITEM_CHARS = 400     # a filed item has to be a real write-up, not a one-liner
@@ -231,6 +231,37 @@ def _slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower())[:40].strip("-") or "task"
 
 
+def doc_base(task, results_dir):
+    """Where a repeating task's notes (.md) and sheet (.xlsx) live. Named after the task text, not the job, so the
+    same task run again (a new job, a restart) keeps adding to one sheet and its duplicate check sees every row."""
+    import hashlib
+    tag = hashlib.sha1(" ".join(task["prompt"].split()).lower().encode()).hexdigest()[:6]
+    return (results_dir or folder()) / f"{_slug(task['prompt'])}-{tag}"
+
+
+def describe(number=None):
+    """What /jobs shows, as text for the model (the jarvis_jobs tool)."""
+    rows = all_tasks()
+    if number is not None:
+        t = find(str(number))
+        if not t:
+            return f"No job {number}. There are {len(rows)} jobs."
+        out = [f"job {rows.index(t) + 1} ({t['id']}): {t['status']}" + (", repeating" if t.get("regular") else ""),
+               f"task: {t['prompt']}"]
+        if t.get("regular"):
+            out.append(f"items filed: {len(t.get('items', []))}" + (f" ({'; '.join(t['items'][-10:])})" if t.get("items") else ""))
+            out.append(f"items rejected: {len(t.get('skipped', []))}")
+        out += [f"{k.replace('_', ' ')}: {t[k]}" for k in ("sheet_file", "result_file", "log_file") if t.get(k)]
+        if t.get("answer") and not t.get("regular"):
+            out.append(f"answer: {t['answer'][:600]}")
+        out.append("latest log:\n" + "\n".join(t.get("log", [])[-8:]))
+        return "\n".join(out)
+    pid = worker_pid()
+    lines = [f"{i}. {t['status']}{' (repeating, ' + str(len(t.get('items', []))) + ' items filed)' if t.get('regular') else ''}: "
+             f"{t['prompt'][:90]}" for i, t in enumerate(rows, 1)]
+    return "\n".join(lines[-25:] or ["no jobs"]) + f"\nworker {'running (pid %d)' % pid if pid else 'not running'}"
+
+
 def write_result(task, results_dir):
     results_dir.mkdir(parents=True, exist_ok=True)
     out = results_dir / f"{task['id']}-{_slug(task['prompt'])}.md"
@@ -243,7 +274,7 @@ def turn_prompt(task):
     if not task.get("regular"):
         return task["prompt"]
     seen = "; ".join(task["items"][-REGULAR_REMEMBER:]) or "nothing yet"
-    skipped = "; ".join(task.get("skipped", [])) or "none"
+    skipped = "; ".join(f"{n} ({task.get('skip_why', {}).get(n, 'failed')})" for n in task.get("skipped", [])) or "none"
     return (f"{task['prompt']}\n\n(Repeating job. Do exactly ONE new item this round, then stop. Actually open its page "
             "(fetch_url, or its README/API with http_request) and write it up in detail: what it is, its main features, "
             "how it works, popularity or numbers, and what is notable. If the page is empty, blocked or an error, pick a "
@@ -290,6 +321,8 @@ def good_item(answer, messages, fields=(), sheet=False):
     return not why, name, why
 
 
+NUDGE_REJECTED = ("'{name}' cannot be used: {why}. Pick a DIFFERENT item from the pages you already opened (or open "
+                  "another page) and answer again in the same form. Do not name '{name}' again.")
 NUDGE_FORMAT = ("That is not the form I need. Reply now with ONE item taken from the pages you opened: the first line "
                 "'ITEM: <short name>', then one '<field name>: <what you found>' line per field the task asked for, no other text.")
 
@@ -308,7 +341,9 @@ def parse_amount(text):
 
 
 def content_problem(task, answer, results_dir):
-    """Checks on what a sheet row says, beyond its shape: a number the task requires, and not already in the sheet."""
+    """Checks on what an item says, beyond its shape: not tried before, a number the task requires, not already in the sheet."""
+    if _name_key_in(first_item_name(answer), task):
+        return "already filed or rejected earlier"
     if not SHEET_RE.search(task["prompt"]):
         return ""
     row = parse_row(first_item(answer))
@@ -321,7 +356,7 @@ def content_problem(task, answer, results_dir):
             return f"{money} '{row[money][:40]}' is not a figure"
         if got < need or (got == need and t.group(1).lower() != "at least" and t.group(1).lower() != "minimum of"):
             return f"{money} {got:,.0f} is not {t.group(1).lower()} {need:,.0f}"
-    path = Path(task.get("sheet_file") or (results_dir or folder()) / f"{task['id']}-{_slug(task['prompt'])}.xlsx")
+    path = doc_base(task, results_dir).with_suffix(".xlsx")
     if path.exists():
         from openpyxl import load_workbook
         ws = load_workbook(path).active
@@ -332,6 +367,18 @@ def content_problem(task, answer, results_dir):
         if mine and any(key(r) == mine for r in ws.iter_rows(min_row=2, values_only=True)):
             return "already in the sheet"
     return ""
+
+
+def first_item_name(answer):
+    m = re.search(r"ITEM:\s*(.+)", answer)
+    return m.group(1).strip(" *") if m else ""
+
+
+def _name_key_in(name, task):
+    """True when an item with (nearly) this name was already filed or rejected in this task."""
+    from .tools import _name_key
+    key = _name_key(name)
+    return bool(key) and any(_name_key(n) == key for n in task.get("items", []) + task.get("skipped", []))
 
 
 def first_item(answer):
@@ -346,7 +393,7 @@ def add_item(task, answer, results_dir):
     m = re.search(r"ITEM:\s*(.+)", answer)
     name = (m.group(1) if m else answer.strip().splitlines()[0])[:80].strip(" *")
     task["items"].append(name)
-    out = (results_dir or folder()) / f"{task['id']}-{_slug(task['prompt'])}.md"
+    out = doc_base(task, results_dir).with_suffix(".md")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "a", encoding="utf-8") as f:
         f.write(f"\n## {len(task['items'])}. {name}\n\n{answer.strip()}\n")
@@ -417,6 +464,10 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
     while True:
         agent = make_agent()
         agent.journal = journal
+        if task.get("regular") and hasattr(agent, "toolbox"):
+            why = task.get("skip_why", {})
+            agent.toolbox.avoid = [(n, "already filed") for n in task.get("items", [])] + \
+                                  [(n, why.get(n, "rejected")) for n in task.get("skipped", [])]
         if hasattr(agent.llm, "on_pause"):           # a GovernedLLM: note pauses in the task's log
             def on_pause(reason):
                 task["pauses"] += 1
@@ -484,10 +535,19 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             if ok:
                 why = content_problem(task, answer, results_dir)
                 ok = not why
+                if not ok and task.get("nudges", 0) < MAX_NUDGES:
+                    task["nudges"] = task.get("nudges", 0) + 1
+                    task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
+                    task.setdefault("skip_why", {})[name] = why
+                    task["messages"] = agent.messages + [{"role": "user", "content": NUDGE_REJECTED.format(name=name, why=why)}]
+                    log(f"item rejected ({name}): {why}; asking for a different one from the same pages")
+                    save(task)
+                    continue
             task["messages"], task["rounds"], task["nudges"] = [], 0, 0
             if not ok:                    # empty page, blocked site, thin answer: note it and move on to a different item
                 task["bad_turns"] += 1
                 task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
+                task.setdefault("skip_why", {})[name] = why
                 log(f"item failed ({name}): {why}; trying another. The answer began: {' '.join(answer.split())[:160]!r}")
                 if task["bad_turns"] >= MAX_BAD_TURNS:     # a repeating job runs until cancelled: cool off, then keep trying
                     log(f"{task['bad_turns']} failed items in a row; resting {BAD_REST // 60} min, then trying again")
@@ -510,7 +570,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         log(f"{task['status']}")
         break
     save(task)
-    if results_dir is not None:
+    if results_dir is not None and not task.get("regular"):   # a repeating task's notes file is its result
         task["result_file"] = str(write_result(task, results_dir))
         save(task)
     return task
