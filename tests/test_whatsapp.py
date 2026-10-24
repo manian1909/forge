@@ -113,3 +113,28 @@ def test_reading_a_user_folder_by_a_relative_name(tmp_path, monkeypatch):
     box = Toolbox(tmp_path / "ws")
     assert "l1.pdf" in box.list_dir("downloads/cte") and box.read_file("downloads/cte/l1.pdf").endswith("x")
     assert box._resolve("downloads/new.txt") == tmp_path / "ws" / "downloads" / "new.txt"     # writes stay in the workspace
+
+
+def test_a_folder_lists_its_own_entries_before_its_subfolders(tmp_path):
+    for i in range(150):
+        (tmp_path / "acn" / f"d{i}").mkdir(parents=True)
+    (tmp_path / "cte").mkdir()
+    out = Toolbox(tmp_path).list_dir(".")
+    assert "cte/" in out.split("inside the subfolders")[0]
+
+
+def test_a_shell_path_missed_in_the_jarvis_folder_names_the_real_one(tmp_path, monkeypatch):
+    from assistant import desktop
+    dl = tmp_path / "dl"
+    (dl / "cte").mkdir(parents=True)
+    monkeypatch.setattr(desktop, "known_folder", lambda name: dl if name == "downloads" else None)
+    box = Toolbox(tmp_path / "ws")
+    err = f"Get-ChildItem : Cannot find path '{tmp_path / 'ws' / 'downloads' / 'cte'}' because it does not exist."
+    assert f"The folder you mean is {dl / 'cte'}" in box._add_hints(err, "run_shell")
+
+
+def test_the_whatsapp_recipe_comes_with_file_sending_requests():
+    from assistant import skills
+    names = lambda text: [s.name for s in skills.match(text, skills.load_skills())]
+    assert "whatsapp" in names("open my downloads folder then there is a folder named cte , from it send 2 pdf to ravi 9000000001")
+    assert "whatsapp" in names("send hii to devansh on whatsapp") and "whatsapp" not in names("find internships and save in excel")

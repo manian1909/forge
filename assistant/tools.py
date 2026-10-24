@@ -417,9 +417,22 @@ class Toolbox:
 
     def _add_hints(self, result, name=""):
         hints = [h for pat, h in SHELL_HINTS if pat.search(result)]
+        missing = re.search(r"(?:Cannot find path|cannot find the path)[^']*'([^']+)'", result, re.I)
+        if missing and self.harden:          # a relative path was taken inside the jarvis folder; name the real one
+            hints.append(self._where_hint(missing.group(1)))
         if name == "run_python" and result.strip() == "(no output)":
             hints.append("[hint] The script printed nothing. Use print() to show the result, and only report what it prints.")
         return result + "\n" + "\n".join(hints) if hints else result
+
+    def _where_hint(self, path):
+        hint = f"[hint] Commands run in {self.workspace}, so relative paths start there."
+        try:
+            rel = str(Path(path).resolve().relative_to(self.workspace))
+        except ValueError:
+            return hint
+        real = self._resolve_existing(rel)
+        return hint + (f" The folder you mean is {real}: use that full path, or list_dir/read_file with '{rel}'."
+                       if real.exists() and real != self.workspace / rel else " Use full paths like C:/Users/... for the user's folders.")
 
     # ---------------------------------------------------------------- tools
     def run_python(self, code):
@@ -541,7 +554,14 @@ class Toolbox:
                 else:
                     lines.append(f"{prefix}{e.name}  ({e.stat().st_size} bytes)")
 
-        walk(target, "", 1)
+        top = sorted(target.iterdir(), key=lambda p: (p.is_file(), p.name.lower()))
+        lines += [f"{e.name}/" if e.is_dir() else f"{e.name}  ({e.stat().st_size} bytes)" for e in top[:200]]
+        if depth > 1 and len(top) < 200:     # the folder's own entries first, so a big subfolder cannot crowd them out
+            lines.append("")
+            lines.append("inside the subfolders:")
+            for e in top:
+                if e.is_dir() and not e.name.startswith((".", "__pycache__")) and len(lines) < 200:
+                    walk(e, f"{e.name}/", 2)
         return "\n".join(lines) if lines else "(empty directory)"
 
     def snapshot(self, limit=2000):
