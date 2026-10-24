@@ -184,12 +184,11 @@ def title(page):
 def read(page, chat, limit=20):
     name = open_chat(page, chat)
     time.sleep(2)
-    msgs = page.locator("#main [data-pre-plain-text]")
-    out = []
-    for i in range(max(0, msgs.count() - limit), msgs.count()):
-        m = msgs.nth(i)
-        head = (m.get_attribute("data-pre-plain-text") or "").strip()     # '[10:32, 25/10/2026] Mom:'
-        out.append(f"{head} {' '.join(m.inner_text().split())}")
+    # every message row, files included; a text message also carries '[10:32, 25/10/2026] Mom:' as its header
+    rows = page.evaluate("""(n) => [...document.querySelectorAll('#main [data-id]')].slice(-n).map(e => {
+        const h = e.querySelector('[data-pre-plain-text]');
+        return [h ? h.getAttribute('data-pre-plain-text').trim() : '', e.innerText.replace(/\\s+/g, ' ').trim()]; })""", limit)
+    out = [f"{head} {text}".strip() for head, text in rows if text]
     return f"Chat: {name}\n" + ("\n".join(out) or "(no messages loaded)")
 
 
