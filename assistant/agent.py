@@ -18,7 +18,7 @@ from pathlib import Path
 from .llm import TurnTimeout
 from .prompts import SYSTEM_PROMPT
 from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_only_shell, file_via_shell,
-                    needs_confirmation)
+                    always_ask, needs_confirmation)
 
 # "Let me run it:" with no tool call behind it means the model stopped one step early
 ANNOUNCE_RE = re.compile(r"\b(let me|let's|i'll|i will|i'm going to|i am going to|now i'll|next,? i'll)\b(?! know)", re.I)
@@ -336,6 +336,8 @@ class Agent:
                         result = FILE_VIA_SHELL_MSG
                     elif self.guard and tainted and not user_wants_action and side_effect:
                         result = BLOCKED
+                    elif always_ask(name, args) and not self.confirm:
+                        result = "This needs the user's approval and nobody is asking them, so it was not done."
                     elif self.confirm and needs_confirmation(name, args) and not self.confirm(name, args):
                         result = "The user declined to run this tool call."
                     else:

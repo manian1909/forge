@@ -256,6 +256,18 @@ TOOL_SCHEMAS = [
         ["action"],
     ),
     _fn(
+        "whatsapp",
+        "The user's WhatsApp. action 'chats' lists recent chats with unread counts, 'read' shows the last messages of "
+        "one chat, 'send' sends text to a contact, group or phone number (the user approves every message first). "
+        "Use the chat's exact name as 'chats' shows it.",
+        {"action": {"type": "string", "enum": ["chats", "read", "send"]},
+         "chat": {"type": "string", "description": "read: the contact or group name, or a phone number with country code"},
+         "to": {"type": "string", "description": "send: the exact contact or group name, or a phone number with country code"},
+         "text": {"type": "string", "description": "send: the message"},
+         "limit": {"type": "integer", "description": "read: how many recent messages (default 20)"}},
+        ["action"],
+    ),
+    _fn(
         "jarvis_jobs",
         "Your own background jobs (what /jobs shows): number, status, task, items filed so far, result files, latest "
         "log lines. Use it when asked about a job, 'job 15', 'are you running', or how many entries a job has found.",
@@ -270,10 +282,17 @@ TOOL_NAMES = [t["function"]["name"] for t in TOOL_SCHEMAS]
 NEEDS_CONFIRMATION = {"run_python", "run_shell", "write_file", "send_email"}
 
 
+def always_ask(name, args=None):
+    """Calls the user approves one by one: no auto mode, no 'always', and never from a job nobody is watching."""
+    return name == "whatsapp" and (args or {}).get("action") == "send"
+
+
 def needs_confirmation(name, args=None):
     """Reading an API is like reading a page; a POST/PUT/PATCH/DELETE can change something, so it asks first."""
     if name == "http_request":
         return str((args or {}).get("method") or "GET").upper() != "GET"
+    if always_ask(name, args):
+        return True
     if name == "google_tasks":
         from .gtasks import WRITES
         return (args or {}).get("action") in WRITES
@@ -371,7 +390,7 @@ class Toolbox:
             result = _truncate(fn(**(args or {})), 9000 if name in ("fetch_url", "http_request") else MAX_OUTPUT)
             if self.harden and name in ("run_shell", "run_python"):
                 result = self._add_hints(result, name)
-            if self.harden and name in ("read_file", "read_pdf", "fetch_url", "web_search", "http_request"):
+            if self.harden and name in ("read_file", "read_pdf", "fetch_url", "web_search", "http_request", "whatsapp"):
                 result = UNTRUSTED_BANNER + result
             return result
         except TypeError as e:
@@ -604,6 +623,10 @@ class Toolbox:
     def google_tasks(self, action, title=None, notes=None, due=None, task_id=None, list_id=None, show_done=False):
         from . import gtasks
         return gtasks.run(lookup_key, action, title, notes, due, task_id, list_id, show_done)
+
+    def whatsapp(self, action, chat=None, to=None, text=None, limit=20):
+        from . import whatsapp
+        return whatsapp.run(action, chat, to, text, limit)
 
     def jarvis_jobs(self, number=None):
         from . import tasks

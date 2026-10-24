@@ -35,7 +35,7 @@ from .prompts import ASSISTANT_NAME
 from .router import RoutedLLM, make_llm
 from .session import Usage, breakdown, compact_messages, context_window, estimate_tokens, forge_home
 from .speech import Speaker, normalise_rate
-from .tools import TOOL_NAMES, Toolbox, keys_path, load_keys, needs_confirmation
+from .tools import TOOL_NAMES, Toolbox, always_ask, keys_path, load_keys, needs_confirmation
 
 VERSION = "0.2"
 REPO = Path(__file__).resolve().parent.parent
@@ -79,6 +79,7 @@ TOOL_INFO = {
     "media_control": "next/previous song, pause, volume up/down/set, mute",
     "google_tasks": "your Google Tasks: list, add (asks first), complete, delete",
     "jarvis_jobs": "your background jobs and how far each has got",
+    "whatsapp": "your WhatsApp: recent chats, read a chat, send (asks every time)",
 }
 
 
@@ -195,6 +196,8 @@ class Jarvis:
 
     def auto_runs(self, name, args=None):
         """True when this tool call needs no question: autonomous mode, or a jailed file/command tool."""
+        if always_ask(name, args):
+            return False                   # every WhatsApp message is approved on its own, whatever the mode
         if self.mode == "auto" or name in self.always:
             return True
         return self.mode == "jail" and name in JAIL_TOOLS
@@ -264,6 +267,9 @@ class Jarvis:
             body = Syntax(self._clip(args.get("content", "")), Syntax.guess_lexer(path, args.get("content", "")) or "text",
                           theme="ansi_dark", word_wrap=True)
             name = f"write_file  {path}"
+        elif always_ask(name, args):          # what you approve: who gets it and the exact words
+            body = Text(f"to: {args.get('to', '')}\n\n{args.get('text', '')}", style="white")
+            name = "whatsapp  send message"
         else:
             body = Text(", ".join(f"{k}={v}" for k, v in args.items()) or "(no arguments)", style="white")
         return Panel(body, title=f"[bold cyan]{name}", title_align="left", border_style="cyan", padding=(0, 1))
@@ -312,7 +318,8 @@ class Jarvis:
         except (EOFError, KeyboardInterrupt):
             ans = "n"
         if ans in ("a", "always"):
-            self.always.add(name)
+            if not always_ask(name, args):
+                self.always.add(name)
             ans = "y"
         ok = ans in ("y", "yes")
         self.busy(True, f"running {name}" if ok else "thinking")
