@@ -88,7 +88,7 @@ JAIL_TOOLS = {"run_python", "run_shell", "write_file"}   # run without asking wh
 
 # Genshin holds ~3 GB but free RAM alone stayed above the pause line in a test, so known games are listed by name and
 # anything else that keeps the GPU busy (gpu_pct, from nvidia-smi) counts as a game too.
-STANDBY = {"pause_mb": 1200, "resume_mb": 4800, "settle": 30, "heavy": ["GenshinImpact.exe", "YuanShen.exe"],
+STANDBY = {"pause_mb": 1200, "resume_mb": 3500, "settle": 30, "heavy": ["GenshinImpact.exe", "YuanShen.exe"],
            "fullscreen": True, "gpu_pct": 15}
 
 

@@ -178,6 +178,7 @@ class Governor:
         self._programs, self._programs_at = set(), 0.0
         self._resumed_at, self._backoff = 0.0, 1
         self.pauses = 0
+        self.interrupt = None        # called while paused and during replies; it may raise to hand the turn to more urgent work
 
     def _readings(self):
         if self.probe:
@@ -222,6 +223,8 @@ class Governor:
         if now - self._last_check < self.check_every:
             return
         self._last_check = now
+        if self.interrupt:
+            self.interrupt()
         reason = self.busy_reason()
         if reason:
             raise Paused(reason)
@@ -250,6 +253,8 @@ class Governor:
                  f"I carry on when {self.resume_mb / 1024:.1f} GB is free and nothing heavy has run for {settle:.0f}s.")
         calm_since, last_said = None, reason
         while True:
+            if self.interrupt:
+                self.interrupt()
             # loading the model needs room for it; if something else already loaded it, only the usual margin is needed
             need = self.pause_mb + 800 if self.model_loaded() else self.resume_mb
             why = self.busy_reason(need_mb=need)
