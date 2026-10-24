@@ -339,7 +339,8 @@ class Agent:
                     elif always_ask(name, args) and not self.confirm:
                         result = "This needs the user's approval and nobody is asking them, so it was not done."
                     elif self.confirm and needs_confirmation(name, args) and not self.confirm(name, args):
-                        result = "The user declined to run this tool call."
+                        result = ("Not done: the user did not approve this (they said no, or did not answer in time). Do not try it "
+                                  "again; tell the user plainly that it was not done.")
                     else:
                         run_key = hashlib.sha1(f"{name}{json.dumps(args, sort_keys=True)}".encode()).hexdigest()
                         if run_key in failed_runs:
