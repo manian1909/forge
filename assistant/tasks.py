@@ -332,6 +332,10 @@ THRESH_RE = re.compile(r"\b(above|over|more than|greater than|exceeding|at least
 MONEY_RE = re.compile(r"stipend|salary|pay|price|cost|fee|compensation|package", re.I)
 AMOUNT_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(k|lakhs?|lacs?|lpa)?", re.I)
 UNIT = {"k": 1e3, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5, "lpa": 1e5}
+MONTHLY_RE = re.compile(r"per month|a month|/\s*month|monthly|/mo\b", re.I)
+YEARLY_RE = re.compile(r"lpa|per annum|\bp\.a\.|/\s*(?:year|yr|annum)|per year|a year|yearly|annual|ctc", re.I)
+YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
+ELIGIBLE_RE = re.compile(r"eligib|batch|graduat|passing|year of", re.I)
 
 
 def parse_amount(text):
@@ -347,6 +351,10 @@ def content_problem(task, answer, results_dir):
     if not SHEET_RE.search(task["prompt"]):
         return ""
     row = parse_row(first_item(answer))
+    years = set(YEAR_RE.findall(task["prompt"]))       # 'the 2028 batch': a row that names other years only is out
+    who = next((k for k in row if ELIGIBLE_RE.search(k)), None)
+    if years and who and YEAR_RE.search(row[who]) and not years & set(YEAR_RE.findall(row[who])):
+        return f"{who} '{row[who][:60]}' does not include {', '.join(sorted(years))}"
     t = THRESH_RE.search(task["prompt"])
     money = next((k for k in row if MONEY_RE.search(k)), None)
     if t and money:
@@ -354,6 +362,8 @@ def content_problem(task, answer, results_dir):
         got = parse_amount(row[money])
         if got is None:
             return f"{money} '{row[money][:40]}' is not a figure"
+        if MONTHLY_RE.search(task["prompt"]) and YEARLY_RE.search(row[money]):
+            got /= 12                      # '3.5 LPA' against 'per month': compare like with like
         if got < need or (got == need and t.group(1).lower() != "at least" and t.group(1).lower() != "minimum of"):
             return f"{money} {got:,.0f} is not {t.group(1).lower()} {need:,.0f}"
     path = doc_base(task, results_dir).with_suffix(".xlsx")

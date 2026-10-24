@@ -503,3 +503,14 @@ def test_search_retries_dropouts_flags_repeats_and_names_already_tried(monkeypat
     out = box.web_search("interns")
     assert len(calls) == 2 and out.startswith("[Already done or rejected") and "stipend not a figure" in out
     assert "already ran this exact search" in box.web_search("Interns ")
+
+
+def test_a_yearly_figure_is_compared_per_month_and_the_required_year_must_be_listed(tmp_path):
+    task = {"id": "t9", "items": [], "prompt": "Find internships for the 2028 batch with stipend above ₹50,000 per month. "
+                                               "Save them in excel."}
+    row = "ITEM: X\nCompany: X\nStipend: {}\nEligibility: {}\nLink: https://x/{}"
+    assert tasks.content_problem(task, row.format("₹3.5 LPA – ₹7.0 LPA", "Any Batch", 1), tmp_path) == \
+        "Stipend 29,167 is not above 50,000"
+    assert "does not include 2028" in tasks.content_problem(task, row.format("₹1,10,000 / Month", "2025, 2026 Batch", 2), tmp_path)
+    assert tasks.content_problem(task, row.format("₹1,10,000 / Month", "2027 and 2028 batch", 3), tmp_path) == ""
+    assert tasks.content_problem(task, row.format("₹12 LPA", "BTech students", 4), tmp_path) == ""   # 1 lakh a month
