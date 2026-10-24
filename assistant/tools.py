@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -243,15 +244,23 @@ TOOL_SCHEMAS = [
     ),
     _fn(
         "google_tasks",
-        "The user's Google Tasks (to-do list). action: 'list' shows open tasks, 'add' creates one (title, optional notes "
+        "The user's Google Tasks (to-do list). action: 'list' shows open tasks (show_done true adds finished ones), 'add' creates one (title, optional notes "
         "and due date YYYY-MM-DD), 'complete' and 'delete' need task_id from 'list', 'lists' shows the task lists. "
         "Use it for 'add a task', 'remind me to', 'what's on my to-do list'.",
         {"action": {"type": "string", "enum": ["lists", "list", "add", "complete", "delete"]},
          "title": {"type": "string"}, "notes": {"type": "string"},
          "due": {"type": "string", "description": "YYYY-MM-DD"},
          "task_id": {"type": "string"},
-         "list_id": {"type": "string", "description": "optional; the default list when left out"}},
+         "list_id": {"type": "string", "description": "optional; the default list when left out"},
+         "show_done": {"type": "boolean", "description": "with list: include completed tasks"}},
         ["action"],
+    ),
+    _fn(
+        "jarvis_jobs",
+        "Your own background jobs (what /jobs shows): number, status, task, items filed so far, result files, latest "
+        "log lines. Use it when asked about a job, 'job 15', 'are you running', or how many entries a job has found.",
+        {"number": {"type": "integer", "description": "optional: one job by its /jobs number for more detail"}},
+        [],
     ),
 ]
 
@@ -314,6 +323,12 @@ BROWSER_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9"}
 
 
+def _name_key(name):
+    """The first three words of an item name, lowercased: enough to spot it on a page whatever its suffix."""
+    words = re.findall(r"[a-z0-9+#]+", (name or "").lower())
+    return " ".join(words[:3]) if len(words) >= 2 else ""
+
+
 class Toolbox:
     def __init__(self, workspace="workspace", python_timeout=60, shell_timeout=120, harden=True, sandbox=None):
         """``sandbox`` is a folder: with it, code and commands run in a low-integrity process (jail.py) that can read
@@ -326,6 +341,8 @@ class Toolbox:
             self.sandbox.mkdir(parents=True, exist_ok=True)
         self.python_timeout = python_timeout
         self.shell_timeout = shell_timeout
+        self.avoid = []        # (name, why) a repeating job already filed or rejected; flagged on pages that mention them
+        self.searched = set()
 
     def _resolve(self, path):
         path = path or "."
@@ -507,10 +524,32 @@ class Toolbox:
     def web_search(self, query):
         from ddgs import DDGS
 
-        results = DDGS().text(query, max_results=5)
+        again = query.strip().lower() in self.searched
+        self.searched.add(query.strip().lower())
+        for attempt in range(3):         # this laptop's DNS drops out for seconds at a time: retry here, not via the model
+            try:
+                results = DDGS().text(query, max_results=5)
+                break
+            except Exception as e:  # noqa: BLE001
+                if "No results" in str(e):
+                    results = []
+                    break
+                if attempt == 2:
+                    raise
+                time.sleep(3 * (attempt + 1))
         if not results:
-            return "No results."
-        return "\n\n".join(f"{r['title']}\n{r['href']}\n{r['body']}" for r in results)
+            return "No results. Try different words."
+        text = "\n\n".join(f"{r['title']}\n{r['href']}\n{r['body']}" for r in results)
+        if again:
+            text = ("[You already ran this exact search; these are the same links. Do not search it again: open one of "
+                    "them with fetch_url, or search for something different.]\n\n" + text)
+        return self._flag_avoided(text)
+
+    def _flag_avoided(self, text):
+        """A note on top naming what in this text was already filed or rejected, so the model picks something else."""
+        low = text.lower()
+        hits = [f"{n} ({why})" for n, why in self.avoid if _name_key(n) and _name_key(n) in low]
+        return (f"[Already done or rejected, skip these and pick a different one: {'; '.join(hits)}]\n" + text) if hits else text
 
     def fetch_url(self, url):
         import httpx
@@ -535,7 +574,7 @@ class Toolbox:
             else:
                 out.append("[This page draws its content with JavaScript, so only the title and description above could be read. "
                            "For full rendering install a browser once: pip install playwright && python -m playwright install chromium-headless-shell]")
-        return "\n".join(out) or "(the page returned no readable text)"
+        return self._flag_avoided("\n".join(out)) or "(the page returned no readable text)"
 
     # desktop actions run in this process, outside the jail (see desktop.py)
     def play_music(self, query, service="youtube_music"):
@@ -562,9 +601,13 @@ class Toolbox:
         from . import desktop
         return desktop.send_email(to, subject, body, cc)
 
-    def google_tasks(self, action, title=None, notes=None, due=None, task_id=None, list_id=None):
+    def google_tasks(self, action, title=None, notes=None, due=None, task_id=None, list_id=None, show_done=False):
         from . import gtasks
-        return gtasks.run(lookup_key, action, title, notes, due, task_id, list_id)
+        return gtasks.run(lookup_key, action, title, notes, due, task_id, list_id, show_done)
+
+    def jarvis_jobs(self, number=None):
+        from . import tasks
+        return tasks.describe(number)
 
     def http_request(self, url, method="GET", params=None, headers=None, json=None):
         import httpx

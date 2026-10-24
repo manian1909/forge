@@ -78,6 +78,7 @@ TOOL_INFO = {
     "open_app": "start an installed app (Outlook, Excel, Spotify...)", "send_email": "send a mail from Outlook (asks first)",
     "media_control": "next/previous song, pause, volume up/down/set, mute",
     "google_tasks": "your Google Tasks: list, add (asks first), complete, delete",
+    "jarvis_jobs": "your background jobs and how far each has got",
 }
 
 
