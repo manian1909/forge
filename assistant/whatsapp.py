@@ -23,7 +23,7 @@ COMPOSER = "#main footer div[contenteditable='true']"
 POPUP_BUTTONS = re.compile(r"^(continue|ok|got it|close|not now|dismiss|skip)$", re.I)
 COUNTRY_CODE = "91"       # shortcut: a bare 10-digit number is taken as Indian; make it a setting if other countries matter
 MAX_FILES = 30
-UPLOAD_WAIT = 600         # seconds for files to finish uploading before the browser may close
+UPLOAD_WAIT = 600         # seconds for files to finish uploading; closing the browser earlier kills the upload
 
 
 class NotLoggedIn(Exception):
@@ -220,7 +220,9 @@ def resolve_files(files):
 
 NEW_ROWS_JS = """(before) => [...document.querySelectorAll('#main [data-id]')]
     .filter(e => !before.includes(e.getAttribute('data-id')))
-    .map(e => ({text: e.innerText, busy: !!e.querySelector("[data-icon*='time'], [data-icon*='upload'], [role='progressbar']")}))"""
+    .map(e => ({text: e.innerText, labels: [...e.querySelectorAll('[aria-label]')].map(i => i.getAttribute('aria-label')).join('|')}))"""
+DONE_RE = re.compile(r"\b(sent|delivered|read)\b", re.I)          # WhatsApp's own status: the message has left
+FAILED_RE = re.compile(r"something went wrong|failed|couldn.t send|not sent", re.I)
 
 
 def message_ids(page):
@@ -228,14 +230,29 @@ def message_ids(page):
 
 
 def wait_until_sent(page, before, wanted, wait):
-    """True once a new message row shows each wanted text and none is still on its clock (queued or uploading)."""
+    """'sent' once every wanted message is marked Sent, Delivered or Read by WhatsApp; 'failed: <names>' when one
+    shows an error; 'pending' if time runs out. 'Pending' is a label too, so no clock icon is not enough."""
     deadline = time.time() + wait
+    status = {}
     while time.time() < deadline:
         time.sleep(2)
         rows = page.evaluate(NEW_ROWS_JS, before)
-        if all(any(w in r["text"] for r in rows) for w in wanted) and not any(r["busy"] for r in rows):
-            return True
-    return False
+        status = {w: message_status([r["labels"] for r in rows if w in r["text"]]) for w in wanted}
+        failed = [w for w, st in status.items() if st == "failed"]
+        if failed:
+            return "failed: " + ", ".join(failed)
+        if all(st == "sent" for st in status.values()):
+            return "sent"
+    return "pending"
+
+
+def message_status(labels):
+    """The status of the row(s) for one message: 'sent', 'failed', or 'pending' (not there yet, or still uploading)."""
+    if not labels:
+        return "pending"
+    if any(FAILED_RE.search(x) for x in labels):
+        return "failed"
+    return "sent" if all(DONE_RE.search(x) for x in labels) else "pending"
 
 
 def attach(page, files):
@@ -253,10 +270,14 @@ def send(page, to, text=None, files=()):
     name = open_chat(page, to)
     if not phone_number(to) and not same_name(name, to):     # a number opens that number's chat; a name must match
         raise LookupError(f"the chat that opened is {name!r}, not {to!r}; nothing was sent")
-    done = []
+    done, problems = [], []
     if files:
-        ok = attach(page, files)
-        done.append(f"{len(files)} file{'s' if len(files) > 1 else ''}" + ("" if ok else " (still uploading when I stopped waiting; check WhatsApp)"))
+        st = attach(page, files)
+        if st == "sent":
+            done.append(f"{len(files)} file{'s' if len(files) > 1 else ''}")
+        else:
+            problems.append(f"the files did not go through ({st}); WhatsApp shows 'Something went wrong' on them"
+                            if st.startswith("failed") else "the files were still uploading after 10 minutes")
     if text:
         before = message_ids(page)
         page.locator(COMPOSER).click()
@@ -265,9 +286,10 @@ def send(page, to, text=None, files=()):
                 page.keyboard.press("Shift+Enter")            # a plain Enter would send the half-written message
             page.keyboard.insert_text(line)
         page.keyboard.press("Enter")
-        ok = wait_until_sent(page, before, [text.split("\n")[0][:30]], 60)
-        done.append("the message" + ("" if ok else " (not confirmed as sent yet; check WhatsApp)"))
-    return f"Sent {' and '.join(done)} to {name}."
+        st = wait_until_sent(page, before, [text.split("\n")[0][:30]], 60)
+        (done if st == "sent" else problems).append("the message" if st == "sent" else f"the message is {st}")
+    head = f"Sent {' and '.join(done)} to {name}." if done else f"Nothing was confirmed as sent to {name}."
+    return head + (f" Problem: {'; '.join(problems)}. Tell the user it was not sent." if problems else "")
 
 
 def run(action, chat=None, to=None, text=None, files=None, limit=20, count=None):

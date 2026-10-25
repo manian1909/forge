@@ -159,3 +159,19 @@ def test_after_a_no_the_same_job_does_not_ask_again(monkeypatch):
     confirm = tasks.phone_confirm(None, lambda m: None)
     send = {"action": "send", "to": "9000000001", "text": "hi"}
     assert not confirm("whatsapp", send) and not confirm("whatsapp", send) and len(asked) == 1
+
+
+def test_a_message_counts_as_sent_only_when_whatsapp_says_so():
+    assert whatsapp.message_status([]) == "pending"
+    assert whatsapp.message_status(["You:| Pending "]) == "pending"            # uploading: closing now would kill it
+    assert whatsapp.message_status([" Read |Forward media"]) == "sent"
+    assert whatsapp.message_status(["You:| Delivered "]) == "sent"
+    assert whatsapp.message_status(["Something went wrong. Click to learn more.|You:"]) == "failed"
+
+
+def test_questions_about_earlier_work_get_the_jobs_recipe_not_the_pdf_one():
+    from assistant import skills
+    names = lambda text: [s.name for s in skills.match(text, skills.load_skills())]
+    assert names("u did not send the pdf in the last job ?") == ["jobs"]
+    assert names("open downloads, folder cte, send 2 pdf to ravi 9000000001") == ["whatsapp"]
+    assert names("make a pdf invoice for 3 pens") == ["pdf"]
