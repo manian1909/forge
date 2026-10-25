@@ -243,7 +243,8 @@ def describe(number=None):
     """What /jobs shows, as text for the model (the jarvis_jobs tool)."""
     rows = all_tasks()
     if number is not None:
-        t = find(str(number))
+        earlier = [t for t in rows if t["status"] != "running" or t.get("regular")]   # not the question being asked now
+        t = earlier[number] if number < 0 and -number <= len(earlier) else find(str(number))
         if not t:
             return f"No job {number}. There are {len(rows)} jobs."
         out = [f"job {rows.index(t) + 1} ({t['id']}): {t['status']}" + (", repeating" if t.get("regular") else ""),

@@ -70,7 +70,7 @@ class _Rect(ctypes.Structure):
 
 
 # Windows' own full-screen overlays. The lock screen means you are away, which is when background jobs should run.
-NOT_GAMES = {"lockapp.exe", "logonui.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe"}
+NOT_GAMES = {"lockapp.exe", "logonui.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "explorer.exe"}
 
 
 def fullscreen_app():

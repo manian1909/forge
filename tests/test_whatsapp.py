@@ -175,3 +175,15 @@ def test_questions_about_earlier_work_get_the_jobs_recipe_not_the_pdf_one():
     assert names("u did not send the pdf in the last job ?") == ["jobs"]
     assert names("open downloads, folder cte, send 2 pdf to ravi 9000000001") == ["whatsapp"]
     assert names("make a pdf invoice for 3 pens") == ["pdf"]
+
+
+def test_minus_one_is_the_job_before_the_question(tmp_path, monkeypatch):
+    from assistant import tasks
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    old = tasks.add("send 2 pdfs to ravi")
+    old["status"] = "done"
+    tasks.save(old)
+    asking = tasks.add("u did not send the pdf in the last job ?")
+    asking["status"] = "running"
+    tasks.save(asking)
+    assert "send 2 pdfs to ravi" in tasks.describe(-1) and "No job" in tasks.describe(9)

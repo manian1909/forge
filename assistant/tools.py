@@ -275,7 +275,7 @@ TOOL_SCHEMAS = [
         "jarvis_jobs",
         "Your own background jobs (what /jobs shows): number, status, task, items filed so far, result files, latest "
         "log lines. Use it when asked about a job, 'job 15', 'are you running', or how many entries a job has found.",
-        {"number": {"type": "integer", "description": "optional: one job by its /jobs number for more detail"}},
+        {"number": {"type": "integer", "description": "optional: one job by its /jobs number; -1 is the most recent earlier job, -2 the one before"}},
         [],
     ),
 ]
