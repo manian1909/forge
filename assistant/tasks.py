@@ -254,6 +254,9 @@ def describe(number=None):
         out += [f"{k.replace('_', ' ')}: {t[k]}" for k in ("sheet_file", "result_file", "log_file") if t.get(k)]
         if t.get("answer") and not t.get("regular"):
             out.append(f"answer: {t['answer'][:600]}")
+        results = [m.get("content") or "" for m in t.get("messages", []) if m.get("role") == "tool"][-3:]
+        if results:                     # what the tools really reported, which beats the model's own summary
+            out.append("last tool results:\n" + "\n".join("- " + " ".join(r.split())[-300:] for r in results))
         out.append("latest log:\n" + "\n".join(t.get("log", [])[-8:]))
         return "\n".join(out)
     pid = worker_pid()

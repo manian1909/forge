@@ -2,6 +2,7 @@
 name: whatsapp
 description: read WhatsApp chats and send messages or files on WhatsApp
 triggers: whats\s?app|\bwa\b|\bsend\b.*\b(pdf|pdfs|files?|photos?|docs?|documents?)\b.*\bto\b|\b(text|message)\b.*\b\d{10}\b
+replaces: pdf
 ---
 WhatsApp is one tool, `whatsapp`. Use it directly; never copy or move files with run_shell or run_python to "send" them.
 
