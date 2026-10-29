@@ -810,7 +810,7 @@ class Yielded(Exception):
     pass
 
 
-GOOGLE_EVERY = 60        # seconds between looks at the Google Tasks list (about 1,500 calls a day; the free quota is 50,000)
+GOOGLE_EVERY = 20        # seconds between looks at the Google Tasks list (about 4,300 calls a day; the free quota is 50,000)
 
 
 def phone_confirm(base, log):
@@ -900,6 +900,10 @@ def sync_google(say):
         save(task)
         gtasks.mark_seen(gid)           # after the task is on disk: a crash in between repeats the job, never loses it
         say(f"google task -> queued {task['id']}: {prompt[:80]}")
+        try:                            # the phone shows the request was picked up (jobs 21 to 33 were the same request sent many times)
+            gtasks.note(lookup_key, task["gtask"], f"queued as job {len(all_tasks())}")
+        except Exception as e:  # noqa: BLE001 - only the courtesy note failed; the job is queued
+            say(f"could not write the queued note: {type(e).__name__}")
         try_quick(task, say)            # a simple command runs now, ahead of the queue and without the model
     for task in all_tasks():
         if task.get("gtask") and task["status"] in ("done", "failed") and not task.get("delivered"):

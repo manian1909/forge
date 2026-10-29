@@ -10,6 +10,15 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 WRITES = {"add", "complete", "delete"}
 # a task titled:  jarvis "do this"   (straight or curly quotes)
 PROMPT_RE = re.compile(r"""^\s*jarvis\b[\s:,-]*["“”'‘’](.+)["“”'‘’]\s*$""", re.I | re.S)
+# the same without quotes (Google Assistant and quick typing add none):  jarvis play believer. A colon is not allowed here
+# and "failed"/"asks" are not either, because the titles jarvis posts itself are "Jarvis: ...", "Jarvis failed: ..." and "Jarvis asks: ..."
+BARE_RE = re.compile(r"^\s*jarvis\b[\s,-]+(?!(?:failed|asks)\b)(.+?)\s*$", re.I | re.S)
+
+
+def request_in(title):
+    """The request in a task title  jarvis "..."  or  jarvis ..., or None for any other title."""
+    m = PROMPT_RE.match(title or "") or BARE_RE.match(title or "")
+    return m.group(1).strip() if m and m.group(1).strip() else None
 
 
 def has_credentials(lookup_key):
@@ -77,8 +86,8 @@ def run(lookup_key, action, title=None, notes=None, due=None, task_id=None, list
 def prompts_waiting(lookup_key):
     """[(google task id, list id, prompt)] for open tasks titled  jarvis "..."  in the default list."""
     items = client(lookup_key)("GET", "/lists/@default/tasks", params={"showCompleted": "false", "maxResults": 100}).get("items", [])
-    return [(t["id"], "@default", m.group(1).strip()) for t in items
-            if (m := PROMPT_RE.match(t.get("title") or "")) and m.group(1).strip() and not REPLY_RE.match(m.group(1))]
+    return [(t["id"], "@default", r) for t in items
+            if (r := request_in(t.get("title"))) and not REPLY_RE.match(r)]
 
 
 # ---------------------------------------------------------------- approving from the phone
@@ -109,15 +118,20 @@ def ask_approval(lookup_key, summary, details, wait=APPROVAL_WAIT, every=15, sle
         call = client(lookup_key)                 # a fresh token: a long wait can outlive the old one
         items = call("GET", "/lists/@default/tasks", params={"showCompleted": "false", "maxResults": 100}).get("items", [])
         for t in sorted(items, key=lambda t: t.get("updated", "")):
-            m = PROMPT_RE.match(t.get("title") or "")
-            if m and REPLY_RE.match(m.group(1)) and t.get("updated", "") >= asked_at:   # an older 'yes' is not this answer
-                answer = not NO_RE.match(m.group(1))
+            reply = request_in(t.get("title"))
+            if reply and REPLY_RE.match(reply) and t.get("updated", "") >= asked_at:   # an older 'yes' is not this answer
+                answer = not NO_RE.match(reply)
                 call("PATCH", f"/lists/@default/tasks/{t['id']}", json={"status": "completed"})
                 mark_seen(t["id"])
                 break
     verdict = "allowed" if answer else "refused" if answer is False else f"no answer in {wait // 60} minutes, so not done"
     call("PATCH", f"/lists/@default/tasks/{ask['id']}", json={"status": "completed", "notes": f"{details}\n\n-> {verdict}"[:8000]})
     return bool(answer)
+
+
+def note(lookup_key, google_task, text):
+    """Write a line into the request's notes so the phone shows it was picked up."""
+    client(lookup_key)("PATCH", f"/lists/{google_task['list']}/tasks/{google_task['id']}", json={"notes": text[:8000]})
 
 
 def deliver(lookup_key, google_task, prompt, answer, ok):
