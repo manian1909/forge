@@ -128,3 +128,9 @@ def test_power_lock_reports_failure(monkeypatch):
     monkeypatch.setattr(ctypes, "windll", fake, raising=False)
     assert desktop.power("lock").startswith("Error")
     assert desktop.power("bogus").startswith("Error")
+
+
+def test_power_phrases_pull_in_the_desktop_skill():
+    loaded = skills.load_skills()
+    for text in ("lock my pc", "please shut down the laptop", "restart the computer", "put the pc to sleep", "sign out", "reboot"):
+        assert "desktop" in [s.name for s in skills.match(text, loaded)], text

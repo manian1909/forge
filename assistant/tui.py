@@ -77,6 +77,7 @@ TOOL_INFO = {
     "http_request": "call any web API for live data (GET runs freely, POST/PUT/DELETE ask first)",
     "play_music": "find a song on YouTube and play it in Chrome", "open_url": "open a website in Chrome",
     "open_app": "start an installed app (Outlook, Excel, Spotify...)", "send_email": "send a mail from Outlook (asks first)",
+    "power": "lock, sleep, shut down (after 60 s), restart, sign out, cancel",
     "media_control": "next/previous song, pause, volume up/down/set, mute",
     "google_tasks": "your Google Tasks: list, add (asks first), complete, delete",
     "jarvis_jobs": "your background jobs and how far each has got",

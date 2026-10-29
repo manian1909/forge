@@ -79,6 +79,15 @@ LAUNCH_MSG = ("Not run: the sandboxed shell cannot open apps, folders or web pag
 _LAUNCH_STMT = re.compile(r"^\s*(&\s*)?(Start-Process|saps|start|explorer(\.exe)?|Invoke-Item|ii|cmd(\.exe)?\s+/c\s+start|Start-Job)(?![-\w])", re.I)
 
 
+POWER_MSG = "Not run: use the power tool (lock, sleep, shutdown, restart, signout, cancel)."
+_POWER_RE = re.compile(r"(?<![\w-])(shutdown(\.exe)?|Stop-Computer|Restart-Computer|logoff|tsdiscon)(?![\w-])|LockWorkStation|SetSuspendState", re.I)
+
+
+def power_command(command):
+    """True for shell commands that lock, sleep, shut down, restart or sign out the PC; the power tool does those safely."""
+    return bool(_POWER_RE.search(command))
+
+
 def launches_window(command):
     """True for commands that start a GUI app, folder or page (Start-Process, explorer, start, Invoke-Item)."""
     return any(_LAUNCH_STMT.match(s) for s in re.split(r"[;\n]+", command) if s.strip())
@@ -224,6 +233,13 @@ TOOL_SCHEMAS = [
         "or just a folder name (it is searched for under the user's folders).",
         {"path": {"type": "string", "description": "e.g. documents, downloads, D:, C:\\Users\\me\\Work, or a folder name"}},
         ["path"],
+    ),
+    _fn(
+        "power",
+        "Lock, sleep, shut down, restart or sign out the PC, or cancel a scheduled shutdown. Shutdown, restart and signout "
+        "wait 60 seconds so the user can cancel. This is the ONLY way to do these; the shell cannot.",
+        {"action": {"type": "string", "enum": ["lock", "sleep", "shutdown", "restart", "signout", "cancel"]}},
+        ["action"],
     ),
     _fn(
         "media_control",
@@ -498,6 +514,8 @@ class Toolbox:
         return out or "(no output)"
 
     def run_shell(self, command):
+        if self.harden and power_command(command):
+            return POWER_MSG
         if self.sandbox:
             from . import jail
             if jail.shell_denied(command):
@@ -685,6 +703,10 @@ class Toolbox:
     def open_folder(self, path):
         from . import desktop
         return desktop.open_folder(path)
+
+    def power(self, action):
+        from . import desktop
+        return desktop.power(action)
 
     def media_control(self, action, value=None):
         from . import media

@@ -91,3 +91,28 @@ def test_documents_is_the_real_windows_folder():
     docs = desktop.known_folder("documents")
     assert docs is not None and docs.is_dir()
     assert desktop.resolve_folder("my documents folder") == docs
+
+
+@pytest.mark.parametrize("cmd", [
+    "shutdown /l", "cmd.exe /c shutdown /s /t 0", "Start-Process cmd.exe -ArgumentList '/c shutdown /l'", "Stop-Computer -Force",
+    "Restart-Computer", "logoff", "tsdiscon", "rundll32.exe user32.dll,LockWorkStation",
+    "[Win32]::SetSuspendState($false,$true,$false)",
+])
+def test_power_commands_are_refused_in_the_shell(cmd, tmp_path):
+    from assistant.tools import POWER_MSG, power_command
+    assert power_command(cmd)
+    assert Toolbox(tmp_path).call("run_shell", {"command": cmd}) == POWER_MSG        # before the launch check
+
+
+@pytest.mark.parametrize("cmd", ["Get-Process", "echo shutdown-notes.txt", "python shutdown_helper.py", "Get-Date"])
+def test_other_shell_commands_are_not_power(cmd):
+    from assistant.tools import power_command
+    assert not power_command(cmd)
+
+
+def test_power_tool_calls_desktop_and_needs_no_confirmation(tmp_path, monkeypatch):
+    from assistant.tools import TOOL_NAMES, needs_confirmation, always_ask
+    seen = []
+    monkeypatch.setattr(desktop, "power", lambda action: seen.append(action) or "Locked the PC.")   # never lock the real PC
+    assert "power" in TOOL_NAMES and not needs_confirmation("power", {"action": "shutdown"}) and not always_ask("power")
+    assert Toolbox(tmp_path).call("power", {"action": "lock"}) == "Locked the PC." and seen == ["lock"]
