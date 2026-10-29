@@ -423,7 +423,7 @@ class Jarvis:
 
     def hints_for(self, text):
         """Skill notes and a remembered example for this request: (text to add, names of the skills used, example)."""
-        picked = skills.match(text, self.skills, self.loaded_skills)
+        picked = skills.match(text, self.skills, self.loaded_skills - {"jobs"})   # short, and a status question needs it every time
         for name in self.forced_skills:
             if name in self.skills and self.skills[name] not in picked and name not in self.loaded_skills:
                 picked.append(self.skills[name])

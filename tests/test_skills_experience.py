@@ -144,3 +144,10 @@ def test_saved_workbooks_carry_results_and_chart_data_so_previews_are_not_empty(
     charts = [z.read(n).decode() for n in z.namelist() if n.startswith("xl/charts/chart")]
     assert len(charts) == 3 and all("<numCache>" in c and "<strCache>" in c for c in charts)
     assert charts[0].count("<ser>") == 2 and '<delete val="0"/>' in charts[0]     # budget next to actual, axes switched on
+
+
+def test_job_follow_ups_get_the_jobs_recipe_but_code_questions_do_not(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    assert "jobs" in names("and tell me ur avg pace, success and fail rate")
+    assert "jobs" in names("how many entries did the job fill, and the avg time?")
+    assert names("what's the success rate of this regression") == []
