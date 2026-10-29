@@ -114,3 +114,12 @@ def test_junk_after_the_last_argument_is_trimmed():
     for tail in ['"}}', '"}}\n', '"}}}', '"}} }', '"}\n}', '\\"}}', '"} }\n</tool_call>', '"}}}}']:
         _, calls = toolparse.split_calls("<tool_call>\n" + base + tail, TOOL_SCHEMAS)
         assert calls and calls[0]["arguments"]["code"] == "print(1)\nx = {}", repr(tail)
+
+
+def test_a_search_does_not_keep_the_tail_of_the_json_in_its_query():
+    q = "internship for engineering students 2028 batch stipend above 50000"
+    for tail in ('}}"}', '}}}}', ']}}'):
+        body = '{"name": "web_search", "arguments": {"query": "' + q + '"' + tail
+        assert toolparse.parse_call(body, TOOL_SCHEMAS)["arguments"] == {"query": q}
+    code = '{"name": "run_python", "arguments": {"code": "d = {\\"a\\": 1}\nprint(d)"}}'
+    assert toolparse.parse_call(code, TOOL_SCHEMAS)["arguments"]["code"] == 'd = {"a": 1}\nprint(d)'

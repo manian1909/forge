@@ -58,7 +58,9 @@ def _lenient_arguments(body, schema):
         if n + 1 < len(marks):
             raw = re.sub(r'",?\s*$', "", raw)
         else:                                                      # last value: drop the closing quote and any braces after it
-            raw = re.sub(r'"[\s}]*$', "", raw)
+            raw = re.sub(r'"[\s}\]]*$', "", raw)
+            while re.search(r'(?<!\\)"[\s}\]]*$', raw):          # a call closed twice: '...50000"}}"}' leaves '"}}' behind
+                raw = re.sub(r'(?<!\\)"[\s}\]]*$', "", raw)
             if raw.endswith("\\") and not raw.endswith("\\\\"):      # a lone trailing backslash is a mis-escaped closing quote
                 raw = raw[:-1]
         args[key] = _unescape(raw)
