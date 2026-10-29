@@ -282,7 +282,7 @@ class Agent:
                     budget += 1
                     self.messages.append({"role": "user", "content": note})
                     if on_retry:
-                        on_retry({NUDGE_REFUSAL: "that reply was a refusal", NUDGE_EMPTY: "that reply was empty", NUDGE_CUT: "that reply was cut off (too long)"}.get(note, "that reply stopped early"))
+                        on_retry({NUDGE_REFUSAL: "that reply was a refusal", NUDGE_EMPTY: "that reply was empty", NUDGE_CUT: "that reply was cut off (too long)", NUDGE_ACT: "that reply said what it would do instead of doing it"}.get(note, "that reply stopped early"))
                     continue
                 note = self._unfaithful(text, last_run, before, user_wants_action, user_text) if faith_nudges < 2 else None
                 if note is not None:

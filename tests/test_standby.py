@@ -673,3 +673,12 @@ def test_a_page_is_fetched_once_per_round_in_a_repeating_job(tmp_path, monkeypat
     box.fetched = set()
     assert "posting text" in box.fetch_url("http://x/p")
     assert "already opened this page" in box.fetch_url("http://x/p/") and len(calls) == 3
+
+
+def test_the_already_done_banner_lists_each_name_once_and_at_most_ten(tmp_path):
+    box = Toolbox(tmp_path)
+    names = [f"Company{i} Intern" for i in range(30)]
+    box.avoid = [(n, "filed") for n in names] + [(names[0], "rejected again")]
+    out = box._flag_avoided(" ".join(names))
+    banner = out.splitlines()[0]
+    assert banner.count("(") == 10 and banner.count("Company0 Intern") == 1

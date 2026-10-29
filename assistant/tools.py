@@ -352,6 +352,9 @@ def _name_key(name):
     return " ".join(words[:3]) if len(words) >= 2 else ""
 
 
+MAX_BANNER = 10
+
+
 def norm_url(url):
     """An address without scheme, www, fragment or trailing slash, so two spellings of one page compare equal."""
     return re.sub(r"^https?://(www\.)?", "", url.strip().split("#")[0].rstrip("/").lower())
@@ -612,7 +615,12 @@ class Toolbox:
     def _flag_avoided(self, text):
         """A note on top naming what in this text was already filed or rejected, so the model picks something else."""
         low = text.lower()
-        hits = [f"{n} ({why})" for n, why in self.avoid if _name_key(n) and _name_key(n) in low]
+        seen, hits = set(), []
+        for n, why in self.avoid:       # each name once, and a short list: a long banner on every page buries the task for an 8B
+            if _name_key(n) and _name_key(n) in low and _name_key(n) not in seen:
+                seen.add(_name_key(n))
+                hits.append(f"{n} ({why})")
+        hits = hits[:MAX_BANNER]
         return (f"[Already done or rejected, skip these and pick a different one: {'; '.join(hits)}]\n" + text) if hits else text
 
     def fetch_url(self, url):
