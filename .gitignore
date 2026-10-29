@@ -59,3 +59,7 @@ CONTEXT.md
 
 # Google credentials for the Tasks connector
 mcp-google-tasks/
+
+# Plans and reports kept locally
+PLAN_*.md
+Forge_Report.pdf
