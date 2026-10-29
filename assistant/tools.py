@@ -352,6 +352,11 @@ def _name_key(name):
     return " ".join(words[:3]) if len(words) >= 2 else ""
 
 
+def norm_url(url):
+    """An address without scheme, www, fragment or trailing slash, so two spellings of one page compare equal."""
+    return re.sub(r"^https?://(www\.)?", "", url.strip().split("#")[0].rstrip("/").lower())
+
+
 class Toolbox:
     def __init__(self, workspace="workspace", python_timeout=60, shell_timeout=120, harden=True, sandbox=None):
         """``sandbox`` is a folder: with it, code and commands run in a low-integrity process (jail.py) that can read
@@ -366,6 +371,7 @@ class Toolbox:
         self.shell_timeout = shell_timeout
         self.avoid = []        # (name, why) a repeating job already filed or rejected; flagged on pages that mention them
         self.searched = set()
+        self.used_pages = []   # addresses a repeating job has used up; fetch_url answers with a note instead of the page
 
     def _resolve(self, path):
         path = path or "."
@@ -610,6 +616,9 @@ class Toolbox:
 
     def fetch_url(self, url):
         import httpx
+
+        if norm_url(url) in {norm_url(u) for u in self.used_pages}:
+            return "[This page was used up in earlier rounds. Open a different one.]"
 
         resp = httpx.get(url, follow_redirects=True, timeout=20,
                          headers=BROWSER_HEADERS)

@@ -604,3 +604,20 @@ def test_describe_prints_the_numbers_and_survives_nothing_filed(tmp_path, monkey
     task["stats"].update(filed=0, candidates=0, rounds=0)
     tasks.save(task)
     assert "no item filed yet" in tasks.describe(len(tasks.all_tasks()))
+
+
+def test_used_up_pages_are_not_opened_again_and_the_prompt_says_where_to_look(tmp_path, monkeypatch):
+    import httpx
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("Find internships on Internshala or Unstop. Save in excel.", regular=True)
+    task["used_pages"], task["queries"] = ["https://listing.example/batch/2028"], ["2028 internships"]
+    first = tasks.turn_prompt(task)
+    assert "do not open again: https://listing.example/batch/2028" in first and "2028 internships" in first
+    task["stats"]["rounds"] += 1
+    second = tasks.turn_prompt(task)
+    assert "site:internshala.com" in first and "site:unstop.com" in second     # the source changes every round
+
+    box = Toolbox(tmp_path)
+    box.used_pages = task["used_pages"]
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: pytest.fail("a used-up page must not be fetched"))
+    assert "used up in earlier rounds" in box.fetch_url("http://www.listing.example/batch/2028/")

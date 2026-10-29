@@ -330,12 +330,57 @@ def write_result(task, results_dir):
     return out
 
 
+def tool_args(messages, tool):
+    """The arguments of every call to ``tool`` in a conversation."""
+    out = []
+    for m in messages:
+        for c in m.get("tool_calls") or []:
+            if c["function"]["name"] == tool:
+                try:
+                    out.append(json.loads(c["function"].get("arguments") or "{}"))
+                except ValueError:
+                    pass
+    return out
+
+
+def use_up_pages(task, messages):
+    """The pages opened this round gave an item that was filed or a repeat: do not open them again."""
+    from .tools import norm_url
+    used = task.setdefault("used_pages", [])
+    have = {norm_url(u) for u in used}
+    for a in tool_args(messages, "fetch_url"):
+        if a.get("url") and norm_url(a["url"]) not in have:
+            used.append(a["url"])
+            have.add(norm_url(a["url"]))
+
+
+def harvest_queries(task, messages):
+    queries = task.setdefault("queries", [])
+    queries += [q for a in tool_args(messages, "web_search") if (q := (a.get("query") or "").strip()) and q.lower() not in
+                {x.lower() for x in queries}]
+
+
+SITES = {"internshala": "internshala.com", "wellfound": "wellfound.com", "unstop": "unstop.com", "linkedin": "linkedin.com",
+         "naukri": "naukri.com", "indeed": "indeed.com", "glassdoor": "glassdoor.com", "github": "github.com"}
+
+
+def sources_of(prompt):
+    """Places the task names, as search hints (a default list would only mislead tasks that are not about jobs)."""
+    low = prompt.lower()
+    out = [f"put site:{d} in your web_search query" for k, d in SITES.items() if k in low]
+    return out + (["look for a company's own careers page, not a job board"] if "careers" in low else [])
+
+
 def turn_prompt(task):
     """A /regular task is the same request every round, plus the names of what is already in the notes file."""
     if not task.get("regular"):
         return task["prompt"]
     seen = "; ".join(task["items"][-REGULAR_REMEMBER:]) or "nothing yet"
     skipped = "; ".join(f"{n} ({task.get('skip_why', {}).get(n, 'failed')})" for n in task.get("skipped", [])) or "none"
+    used, queries, sources = task.get("used_pages", [])[-10:], task.get("queries", [])[-10:], sources_of(task["prompt"])
+    extra = ((f" Pages already used up, do not open again: {'; '.join(used)}." if used else "") +
+             (f" Searches already run, use a different one: {'; '.join(queries)}." if queries else "") +
+             (f" This round: {sources[stats_of(task)['rounds'] % len(sources)]}." if sources else ""))
     return (f"{task['prompt']}\n\n(Repeating job. Do exactly ONE new item this round, then stop. Actually open its page "
             "(fetch_url, or its README/API with http_request) and write it up in detail: what it is, its main features, "
             "how it works, popularity or numbers, and what is notable. If the page is empty, blocked or an error, pick a "
@@ -344,7 +389,7 @@ def turn_prompt(task):
                "using exactly the field names the task asks for, in that order (if it names none, pick short ones), because "
                "the details go into a spreadsheet row. " if SHEET_RE.search(task["prompt"]) else "")
             +
-            f"Already covered, do not repeat: {seen}. Failed earlier, do not retry: {skipped}.)")
+            f"Already covered, do not repeat: {seen}. Failed earlier, do not retry: {skipped}.{extra})")
 
 
 def opened_a_page(messages):
@@ -384,6 +429,8 @@ def good_item(answer, messages, fields=(), sheet=False):
 
 NUDGE_REJECTED = ("'{name}' cannot be used: {why}. Pick a DIFFERENT item from the pages you already opened (or open "
                   "another page) and answer again in the same form. Do not name '{name}' again.")
+NUDGE_REPEAT = ("'{name}' cannot be used: {why}. Do not name it again, and do not open the pages you already opened. "
+                "Search for a NEW page (a different query or site) and answer again in the same form.")
 NUDGE_FORMAT = ("That is not the form I need. Reply now with ONE item taken from the pages you opened: the first line "
                 "'ITEM: <short name>', then one '<field name>: <what you found>' line per field the task asked for, no other text.")
 
@@ -587,6 +634,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             agent.confirm = phone_confirm(agent.confirm, log)
         if task.get("regular") and hasattr(agent, "toolbox"):
             why = task.get("skip_why", {})
+            agent.toolbox.used_pages = task.setdefault("used_pages", [])     # the same list, so pages added mid-round count at once
             agent.toolbox.avoid = [(n, "already filed") for n in task.get("items", [])] + \
                                   [(n, why.get(n, "rejected")) for n in task.get("skipped", [])]
         if hasattr(agent.llm, "on_pause"):           # a GovernedLLM: note pauses in the task's log
@@ -671,10 +719,16 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                     task["nudges"] = task.get("nudges", 0) + 1
                     skip(task, name, why)
                     note_reason(task, why)
-                    task["messages"] = agent.messages + [{"role": "user", "content": NUDGE_REJECTED.format(name=name, why=why)}]
-                    log(f"item rejected ({name}): {why}; asking for a different one from the same pages")
+                    repeat = "already filed or rejected" in why or "already in the sheet" in why     # a repeat: its pages are used up
+                    if repeat:
+                        use_up_pages(task, agent.messages)
+                    task["messages"] = agent.messages + [{"role": "user", "content": (NUDGE_REPEAT if repeat else NUDGE_REJECTED).format(name=name, why=why)}]
+                    log(f"item rejected ({name}): {why}; asking for a different one from {'a new page' if repeat else 'the same pages'}")
                     save(task)
                     continue
+            if ok:
+                use_up_pages(task, agent.messages)
+            harvest_queries(task, agent.messages)
             task["messages"], task["rounds"], task["nudges"] = [], 0, 0
             if not ok:                    # empty page, blocked site, thin answer: note it and move on to a different item
                 task["bad_turns"] += 1
