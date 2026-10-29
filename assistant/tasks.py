@@ -790,6 +790,9 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             continue
         task["status"] = "failed" if answer.startswith("(stopped") else "done"
         task["answer"] = answer
+        from .agent import wants_desktop_action
+        if task["status"] == "done" and wants_desktop_action(task["prompt"]) and not any(m.get("tool_calls") for m in agent.messages):
+            task["status"], task["answer"] = "failed", f"No tool was used, so nothing was done. The model said: {answer[:200]}"
         log(f"{task['status']}")
         break
     save(task)

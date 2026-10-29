@@ -706,3 +706,22 @@ def test_a_background_job_that_is_a_quick_command_never_builds_an_agent(tmp_path
     task = tasks.add("lock my pc")
     done = tasks.run_one(task, lambda: made.append(1), None, lambda m: None)
     assert ran == ["lock"] and made == [] and done["status"] == "done"
+
+
+def test_a_pc_job_where_no_tool_was_used_fails_instead_of_reporting_done(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    from assistant import commands
+    monkeypatch.setattr(commands, "parse", lambda t: None)       # skip the quick path so the model gets the request
+
+    class Liar:
+        def __init__(self):
+            self.messages, self.llm = [], None
+            self.confirm = self.journal = None
+
+        def run(self, prompt, hints="", **kw):
+            self.messages = [{"role": "assistant", "content": "Done, the PC is locked."}]
+            return "Done, the PC is locked.", []
+
+    task = tasks.add("lock my pc")
+    done = tasks.run_one(task, Liar, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    assert done["status"] == "failed" and "nothing was done" in done["answer"]

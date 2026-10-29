@@ -22,6 +22,11 @@ from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_
 
 # "Let me run it:" with no tool call behind it means the model stopped one step early
 ANNOUNCE_RE = re.compile(r"\b(let me|let's|i'll|i will|i'm going to|i am going to|now i'll|next,? i'll)\b(?! know)", re.I)
+# a request to do something on the PC, and a reply that says it was done (or tells the user to do it) with no tool behind it
+DESKTOP_RE = re.compile(r"\b(lock|shut ?down|restart|reboot|hibernate|sign out|log (out|off)|play|launch|mute)\b|"
+                        r"\b(pc|laptop|computer)\b.*\bsleep\b|\bsleep\b.*\b(pc|laptop|computer)\b", re.I)
+QUESTION_RE = re.compile(r"^\s*(how|what|why|when|where|which|who|is|are|does|do|did|should)\b", re.I)   # "how do I lock my pc?" asks, it does not order
+CLAIM_RE = re.compile(r"\b(done|locked|locking|playing|opened|started|shutting|restarting|i(?:'ve| have)|just press|press (?:the )?(?:windows|win))\b", re.I)
 NUDGE_EMPTY = "(system note) Your reply was empty. Answer the user's request now."
 NUDGE_CUT = ("(system note) Your last reply was cut off because it was too long, so nothing ran. Do the job in smaller steps: write a short script (under 40 lines) that does one part, run it, then continue. Use the helper module named in the notes if there is one.")
 NUDGE_ACT = "(system note) You described an action but did not perform it. Call the tool now, then report the real result."
@@ -121,6 +126,11 @@ def _numbers(text):
     return {round(float(x), 4) for x in re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))}
 
 
+def wants_desktop_action(text):
+    """True when the user ordered something done on the PC (lock, shut down, play...), not asked about it."""
+    return bool(DESKTOP_RE.search(text)) and not QUESTION_RE.match(text)
+
+
 class Agent:
     def __init__(self, llm, toolbox, confirm=None, max_steps=8, max_history=40,
                  nudge=True, guard=True, faithful=True, verify_code=True, max_seconds=None, no_refuse=True):
@@ -152,7 +162,7 @@ class Agent:
             self.messages = [self.messages[0]] + tail
 
     # ------------------------------------------------------------ safety nets
-    def _nudge_for(self, text, used_tools, nudges, cut=False):
+    def _nudge_for(self, text, used_tools, nudges, cut=False, wants_desktop=False):
         if not self.nudge or nudges >= 2:
             return None
         if not text.strip():
@@ -162,6 +172,8 @@ class Agent:
         tail = text.strip()[-250:]
         if used_tools and (tail.endswith(":") or (ANNOUNCE_RE.search(tail) and not tail.endswith("?"))):
             return NUDGE_ACT
+        if wants_desktop and not used_tools and (ANNOUNCE_RE.search(tail) or CLAIM_RE.search(tail)) and not tail.endswith("?"):
+            return NUDGE_ACT         # "Okay, I'll lock your PC" with no tool call would end the job as done
         return None
 
     def _unfaithful(self, text, last_run, before=None, wants_action=False, user_text=""):
@@ -244,6 +256,7 @@ class Agent:
         nudges = faith_nudges = verify_rounds = 0
         tested_ok, verified, pending = False, set(), None
         user_wants_action = bool(ACTION_RE.search(user_text))
+        wants_desktop = wants_desktop_action(user_text)
         deadline = time.time() + self.max_seconds if self.max_seconds else None
         before = self.toolbox.snapshot() if self.faithful else None
         failed_runs = {}
@@ -276,7 +289,7 @@ class Agent:
                     self.messages[-1]["content"] = final
                     return final, all_stats
                 pending = None
-                note = self._nudge_for(text, used_tools, nudges, cut=stats.get("finish") == "length")
+                note = self._nudge_for(text, used_tools, nudges, cut=stats.get("finish") == "length", wants_desktop=wants_desktop)
                 if note is not None:
                     nudges += 1
                     budget += 1

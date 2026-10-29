@@ -230,3 +230,17 @@ def test_an_answer_that_leaves_out_the_numbers_it_was_asked_for_is_sent_back():
                  say("There are 5,133 primes below 50,000; the largest is 49,999."))
     out, _ = Agent(llm, Toolbox(tempfile.mkdtemp()), confirm=None).run(task)
     assert "5,133" in out and "does not match" in llm.seen[2][-1]["content"]
+
+
+def test_announcing_a_pc_action_with_no_tool_is_nudged_then_does_it():
+    llm = Script(say("Okay, I'll lock your PC."), call("power", action="lock"), say("Locked the PC."))
+    a = agent(llm)
+    a.toolbox.power = lambda action: "Locked the PC."            # never lock the real PC
+    out, _ = a.run("lock my pc, press windows and l, don't shut down")
+    assert "did not perform" in last_user_note(llm, 1) and out == "Locked the PC."
+
+
+def test_a_question_about_locking_is_not_pushed_to_act():
+    llm = Script(say("Just press Windows and L."))
+    out, _ = agent(llm).run("how do I lock my pc?")
+    assert out == "Just press Windows and L." and len(llm.seen) == 1
