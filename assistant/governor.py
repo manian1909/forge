@@ -159,6 +159,9 @@ def parse_pmon(text, ignore=(), name_of=None):
     return out
 
 
+BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe"}      # a YouTube tab (jarvis plays songs in one) is not a game; RAM still counts
+
+
 class Governor:
     """Decides when jarvis may use the model, and frees the model's memory while it may not."""
 
@@ -194,7 +197,7 @@ class Governor:
     def _gamer(self):
         """A program over gpu_pct on the last two readings, so a short burst (a video starting) does not count."""
         hit = [(p, v) for p, v in self._gpu_now.items()
-               if self.gpu_pct and v >= self.gpu_pct and self._gpu_before.get(p, 0) >= self.gpu_pct]
+               if p not in BROWSERS and self.gpu_pct and v >= self.gpu_pct and self._gpu_before.get(p, 0) >= self.gpu_pct]
         return max(hit, key=lambda x: x[1]) if hit else None
 
     def model_loaded(self):

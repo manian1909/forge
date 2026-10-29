@@ -725,3 +725,12 @@ def test_a_pc_job_where_no_tool_was_used_fails_instead_of_reporting_done(tmp_pat
     task = tasks.add("lock my pc")
     done = tasks.run_one(task, Liar, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
     assert done["status"] == "failed" and "nothing was done" in done["answer"]
+
+
+def test_a_browser_busy_on_the_gpu_is_not_a_game():
+    busy = (8000, set(), False, {"chrome.exe": 40, "msedge.exe": 30, "firefox.exe": 50})
+    g = governor(busy)
+    assert g.busy_reason() is None and g.busy_reason() is None        # two readings in a row, still not a game
+    g = governor((8000, set(), False, {"chrome.exe": 40, "game2.exe": 70}))
+    g.busy_reason()
+    assert g.busy_reason() == "game2.exe is using the GPU (70%)"      # a real game next to the browser still counts
