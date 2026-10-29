@@ -371,6 +371,7 @@ class Toolbox:
         self.shell_timeout = shell_timeout
         self.avoid = []        # (name, why) a repeating job already filed or rejected; flagged on pages that mention them
         self.searched = set()
+        self.fetched = None    # a set in a repeating job: pages opened this round, which are not fetched a second time
         self.used_pages = []   # addresses a repeating job has used up; fetch_url answers with a note instead of the page
 
     def _resolve(self, path):
@@ -620,9 +621,13 @@ class Toolbox:
         if norm_url(url) in {norm_url(u) for u in self.used_pages}:
             return "[This page was used up in earlier rounds. Open a different one.]"
 
+        if self.fetched is not None and norm_url(url) in self.fetched:
+            return "[You already opened this page in this round; its text is above. Answer from it, or open a different link.]"
         resp = httpx.get(url, follow_redirects=True, timeout=20,
                          headers=BROWSER_HEADERS)
         resp.raise_for_status()
+        if self.fetched is not None:
+            self.fetched.add(norm_url(url))
         if "html" not in resp.headers.get("content-type", "html"):
             return resp.text
         body = html_to_text(resp.text)

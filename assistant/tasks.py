@@ -657,6 +657,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             agent.confirm = phone_confirm(agent.confirm, log)
         if task.get("regular") and hasattr(agent, "toolbox"):
             why = task.get("skip_why", {})
+            agent.toolbox.fetched = set()
             agent.toolbox.used_pages = task.setdefault("used_pages", [])     # the same list, so pages added mid-round count at once
             agent.toolbox.avoid = [(n, "already filed") for n in task.get("items", [])] + \
                                   [(n, why.get(n, "rejected")) for n in task.get("skipped", [])]

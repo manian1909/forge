@@ -652,3 +652,24 @@ def test_a_task_that_names_its_sheet_gets_that_name_on_the_tab_and_in_the_file(t
     old = tmp_path / f"{tasks._slug(prompt)}-{tasks.doc_base(task, tmp_path).name.split('-')[-1]}.xlsx"
     old.write_bytes(path.read_bytes())          # a job from before the name was read keeps its own file
     assert tasks.doc_base(task, tmp_path).with_suffix(".xlsx") == old
+
+
+def test_a_page_is_fetched_once_per_round_in_a_repeating_job(tmp_path, monkeypatch):
+    import httpx
+    calls = []
+
+    class Resp:
+        headers = {"content-type": "text/html"}
+        text = "<html><body><p>" + "posting text " * 20 + "</p></body></html>"
+        url = "http://x/p"
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: calls.append(a) or Resp())
+    box = Toolbox(tmp_path)
+    box.fetch_url("http://x/p"), box.fetch_url("http://x/p")
+    assert len(calls) == 2                                   # a chat is not limited
+    box.fetched = set()
+    assert "posting text" in box.fetch_url("http://x/p")
+    assert "already opened this page" in box.fetch_url("http://x/p/") and len(calls) == 3
