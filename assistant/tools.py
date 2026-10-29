@@ -353,6 +353,18 @@ def _name_key(name):
 
 
 MAX_BANNER = 10
+PAGE_NO_RE = re.compile(r"/page/(\d+)|[?&]page=(\d+)|[?&]paged=(\d+)", re.I)
+
+
+def next_page_link(page, url):
+    """The link to the next page of a list, if the page really has one (/page/2 or ?page=2); never guessed."""
+    from urllib.parse import urljoin
+    num = lambda u: int(next((g for g in (PAGE_NO_RE.search(u).groups() if PAGE_NO_RE.search(u) else ()) if g), 1))
+    here = num(url)
+    links = {urljoin(url, html.unescape(h)) for h in re.findall(r"""href=["']([^"']+)["']""", page) if PAGE_NO_RE.search(h)}
+    base = lambda u: PAGE_NO_RE.sub("", u).rstrip("/?&")
+    ahead = sorted((num(u), u) for u in links if num(u) > here and base(u) == base(url))     # the same list, not another one
+    return ahead[0][1] if ahead else ""
 
 
 def norm_url(url):
@@ -643,6 +655,8 @@ class Toolbox:
             return body
         info = head_info(resp.text)
         out = [p for p in (info, body) if p]
+        if nxt := next_page_link(resp.text, str(resp.url)):
+            out.append(f"[Next page of this list: {nxt}]")
         if len(body) < 80 and "<script" in resp.text.lower():  # no static text: the page is drawn by JavaScript
             rendered = render_with_browser(str(resp.url))
             if rendered:

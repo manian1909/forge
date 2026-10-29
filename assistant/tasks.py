@@ -363,6 +363,11 @@ def use_up_pages(task, messages):
         if a.get("url") and norm_url(a["url"]) not in have:
             used.append(a["url"])
             have.add(norm_url(a["url"]))
+    nxt = task.setdefault("next_pages", [])
+    for m in messages:                  # a used-up list may have a second page that is not used up
+        for url in re.findall(r"\[Next page of this list: (\S+?)\]", m.get("content") or "") if m.get("role") == "tool" else []:
+            if url not in nxt:
+                nxt.append(url)
 
 
 def harvest_queries(task, messages):
@@ -389,7 +394,11 @@ def turn_prompt(task):
     seen = "; ".join(task["items"][-REGULAR_REMEMBER:]) or "nothing yet"
     skipped = "; ".join(f"{n} ({task.get('skip_why', {}).get(n, 'failed')})" for n in task.get("skipped", [])) or "none"
     used, queries, sources = task.get("used_pages", [])[-10:], task.get("queries", [])[-10:], sources_of(task["prompt"])
+    from .tools import norm_url
+    gone = {norm_url(u) for u in task.get("used_pages", [])}
+    more = [u for u in task.get("next_pages", []) if norm_url(u) not in gone][-3:]
     extra = ((f" Pages already used up, do not open again: {'; '.join(used)}." if used else "") +
+             (f" Next pages of those lists, not used yet: {'; '.join(more)}." if more else "") +
              (f" Searches already run, use a different one: {'; '.join(queries)}." if queries else "") +
              (f" This round: {sources[stats_of(task)['rounds'] % len(sources)]}." if sources else ""))
     fields = requested_fields(task["prompt"]) if SHEET_RE.search(task["prompt"]) else []

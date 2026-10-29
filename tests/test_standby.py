@@ -682,3 +682,16 @@ def test_the_already_done_banner_lists_each_name_once_and_at_most_ten(tmp_path):
     out = box._flag_avoided(" ".join(names))
     banner = out.splitlines()[0]
     assert banner.count("(") == 10 and banner.count("Company0 Intern") == 1
+
+
+def test_a_used_up_list_points_to_its_real_next_page(tmp_path, monkeypatch):
+    from assistant.tools import next_page_link
+    page = '<a href="/jobs/batch/2028/page/2/">2</a> <a href="/jobs/batch/2028/page/3/">3</a> <a href="/other/page/2">x</a>'
+    assert next_page_link(page, "https://x.example/jobs/batch/2028") == "https://x.example/jobs/batch/2028/page/2/"
+    assert next_page_link("<a href='/about'>about</a>", "https://x.example/jobs") == ""        # nothing is guessed
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("find jobs", regular=True)
+    msgs = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url", "arguments": '{"url": "https://x.example/jobs/batch/2028"}'}}]},
+            {"role": "tool", "tool_call_id": "c", "content": "list ...\n[Next page of this list: https://x.example/jobs/batch/2028/page/2/]"}]
+    tasks.use_up_pages(task, msgs)
+    assert "Next pages of those lists, not used yet: https://x.example/jobs/batch/2028/page/2/" in tasks.turn_prompt(task)
