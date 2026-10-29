@@ -297,7 +297,8 @@ def numbers(t):
            f"active work time: {_hm(s['active_s'])}",
            f"rounds: {s['rounds']}, searches: {s['searches']}, pages opened: {s['pages']}",
            f"candidates checked: {c}, filed: {f}" + (f" ({100 * f / c:.1f}%), rejected: {r} ({100 * r / c:.1f}%)" if c else "")]
-    avg = [f"{mins / s['rounds']:.1f} min per round" if s["rounds"] else "", f"{mins / c:.1f} min per candidate" if c else "",
+    avg = [f"{mins / s['rounds']:.1f} min per round" if s["rounds"] else "",
+           f"{mins / s['searches']:.1f} min per search" if s["searches"] else "", f"{mins / c:.1f} min per candidate" if c else "",
            f"{mins / f:.0f} min per filed item" if f else "no item filed yet"]
     out.append("average: " + ", ".join(x for x in avg if x))
     top = sorted(s["reasons"].items(), key=lambda kv: -kv[1])[:5]

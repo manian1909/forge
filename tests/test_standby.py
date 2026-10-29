@@ -601,7 +601,7 @@ def test_describe_prints_the_numbers_and_survives_nothing_filed(tmp_path, monkey
     out = tasks.describe(len(tasks.all_tasks()))
     assert "active work time: 3 h 22 min" in out and "rounds: 25, searches: 95, pages opened: 33" in out
     assert "candidates checked: 71, filed: 1 (1.4%), rejected: 70 (98.6%)" in out
-    assert "8.1 min per round, 2.8 min per candidate, 202 min per filed item" in out
+    assert "8.1 min per round, 2.1 min per search, 2.8 min per candidate, 202 min per filed item" in out
     assert "repeat of an earlier one 34, wrong answer form 23" in out
     task["stats"].update(filed=0, candidates=0, rounds=0)
     tasks.save(task)
