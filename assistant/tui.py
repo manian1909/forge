@@ -777,8 +777,9 @@ class Jarvis:
             return
         colour = {"done": "green", "running": "cyan", "queued": "yellow", "failed": "red", "cancelled": "dim"}
         for i, t in enumerate(rows, 1):
-            last = t["log"][-1][9:70] if t["log"] else ""
-            c.print(f" {i:>2}  [{colour.get(t['status'], 'white')}]{t['status']:<9}[/] {t['prompt'][:60]:<60} [dim]{last}[/dim]")
+            last = t["log"][-1][9:70] if t["log"] and t["status"] == "running" else ""      # a finished job's last line repeats its status
+            prompt = t["prompt"] if len(t["prompt"]) <= 60 else t["prompt"][:59].rsplit(" ", 1)[0] + "…"      # cut at a word, not inside one
+            c.print(f" {i:>2}  [{colour.get(t['status'], 'white')}]{t['status']:<9}[/] {prompt:<60} [dim]{last}[/dim]")
         pid = tasks.worker_pid()
         c.print(f"[dim]  worker {'running (pid %d)' % pid if pid else 'not running'}. /jobs <n> shows one, /cancel <n> stops one.[/dim]")
 
@@ -1018,6 +1019,7 @@ def worker_args(args, model):
 
 def run_worker(args):
     """`jarvis --worker`: the standby loop. Its output goes to ~/.forge/tasks/worker.log."""
+    tasks.rotate(tasks.log_path())
     log = open(tasks.log_path(), "a", encoding="utf-8", buffering=1)
     console = Console(file=log, highlight=False, width=140, force_terminal=False, color_system=None)
     say = lambda m: console.print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {m}")

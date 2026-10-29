@@ -657,6 +657,7 @@ class Voice:
 
     # ----- the loop
     def run(self):
+        tasks.rotate(forge_home() / "voice-chatter.log")
         self.mic.start()
         threading.Thread(target=self.fast.load, daemon=True).start()
         self.log("listening: say 'Jarvis' and then what you want. Ctrl+C stops.")

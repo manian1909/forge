@@ -734,3 +734,50 @@ def test_a_browser_busy_on_the_gpu_is_not_a_game():
     g = governor((8000, set(), False, {"chrome.exe": 40, "game2.exe": 70}))
     g.busy_reason()
     assert g.busy_reason() == "game2.exe is using the GPU (70%)"      # a real game next to the browser still counts
+
+
+def test_a_dns_failure_while_offline_waits_instead_of_counting_a_failed_item(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    up = iter([False, False, True, True])                               # offline for the check and one wait, then back
+    monkeypatch.setattr(tasks, "network_up", lambda: next(up, True))
+    task = tasks.add("find cool github projects", regular=True)
+    waits, runs = [], []
+
+    class FakeAgent:
+        def __init__(self):
+            self.messages, self.llm = [], object()
+
+        def run(self, prompt, **kw):
+            runs.append(1)
+            err = "Error: [Errno 11001] getaddrinfo failed" if len(runs) == 1 else "x" * 900
+            self.messages = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+                             {"role": "tool", "tool_call_id": "c", "content": err}]
+            if len(runs) == 3:
+                tasks.cancel(task["id"])
+            return f"ITEM: project{len(runs)}\n" + "features " * 60, []
+
+    done = tasks.run_one(task, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: waits.append(s))
+    assert waits[0] == 30 and done["bad_turns"] == 0 and "project1" not in done["items"]    # the offline item was redone, not skipped
+    assert "project2" in done["items"]
+
+
+def test_a_dead_website_alone_is_not_the_network_being_down(monkeypatch):
+    monkeypatch.setattr(tasks, "network_up", lambda: True)
+    assert not tasks.offline_failure([{"role": "tool", "content": "Error: getaddrinfo failed"}])
+    monkeypatch.setattr(tasks, "network_up", lambda: False)
+    assert tasks.offline_failure([{"role": "tool", "content": "httpx.ConnectError: boom"}])
+    assert not tasks.offline_failure([{"role": "tool", "content": "page text"}])
+
+
+def test_a_big_log_is_rotated_to_one_old_copy(tmp_path):
+    log = tmp_path / "worker.log"
+    log.write_text("x" * 100)
+    tasks.rotate(log, limit=1000)
+    assert log.exists() and not (tmp_path / "worker.log.1").exists()      # small: left alone
+    log.write_text("y" * 2000)
+    tasks.rotate(log, limit=1000)
+    assert not log.exists() and (tmp_path / "worker.log.1").read_text() == "y" * 2000
+    log.write_text("z" * 2000)
+    tasks.rotate(log, limit=1000)
+    assert (tmp_path / "worker.log.1").read_text() == "z" * 2000          # the older copy is replaced, not piled up
+    tasks.rotate(tmp_path / "missing.log")                                # a log that does not exist yet is fine

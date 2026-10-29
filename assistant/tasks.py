@@ -195,6 +195,15 @@ def log_path():
     return folder() / "worker.log"
 
 
+def rotate(path, limit=2_000_000):
+    """A log past about 2 MB becomes <name>.1 (one old copy is kept), so it starts small again. Call it before opening the log."""
+    try:
+        if path.stat().st_size > limit:
+            os.replace(path, path.with_name(path.name + ".1"))
+    except OSError:
+        pass
+
+
 def start_worker(extra_args=()):
     """Start the standby worker in the background (no window) unless one is already running. Returns its pid."""
     pid = worker_pid()
@@ -554,6 +563,25 @@ def link_problem(task, row, money, years):
     return ""
 
 
+OFFLINE_RE = re.compile(r"getaddrinfo failed|DNSError|Name or service not known|Temporary failure in name resolution|"
+                        r"ConnectError|ConnectTimeout|Network is unreachable|No route to host", re.I)
+
+
+def network_up():
+    """A cheap DNS lookup of a big site: False means this machine is offline (a dead website alone cannot make it fail)."""
+    import socket
+    try:
+        socket.getaddrinfo("www.google.com", 443)
+        return True
+    except OSError:
+        return False
+
+
+def offline_failure(messages):
+    """True when the turn's tool results show DNS or connection errors and the network really is down."""
+    return any(m.get("role") == "tool" and OFFLINE_RE.search(str(m.get("content"))) for m in messages) and not network_up()
+
+
 def first_item_name(answer):
     m = re.search(r"ITEM:\s*(.+)", answer)
     return m.group(1).strip(" *") if m else ""
@@ -739,6 +767,17 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 return load(task["id"])
             fields = requested_fields(task["prompt"]) if SHEET_RE.search(task["prompt"]) else []
             ok, name, why = good_item(answer, agent.messages, fields, bool(SHEET_RE.search(task["prompt"])))
+            if not ok and offline_failure(agent.messages):         # no network is not the item's fault: wait, then redo it
+                log("the network is down; waiting for it instead of counting a failed item")
+                while not network_up():
+                    if (load(task["id"]) or {}).get("status") == "cancelled":
+                        say(f"[{task['id']}] cancelled")
+                        return load(task["id"])
+                    sleep(30)
+                task["messages"], task["nudges"] = [], 0
+                log("the network is back; trying the item again")
+                save(task)
+                continue
             if not ok and task.get("nudges", 0) < MAX_NUDGES and not answer.startswith("(stopped"):
                 opened = opened_a_page(agent.messages)           # searched only -> open a result; opened -> answer properly
                 note_reason(task, "wrong answer form" if opened else "only searched", candidate=False)

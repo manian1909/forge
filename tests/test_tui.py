@@ -194,3 +194,19 @@ def test_listen_command_stops_without_handing_the_mic_to_the_service(monkeypatch
     ui.bridge.voice = None
     ui.command("/listen")
     assert "listening is off" in text_of(console)
+
+
+def test_jobs_list_cuts_prompts_at_a_word_and_only_running_jobs_show_a_log_line(tmp_path, monkeypatch):
+    from assistant import tasks
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    ui, console, _ = make_ui(None)
+    long = tasks.add("find internships in data science with a stipend above fifty thousand rupees per month")
+    long.update(status="done", log=["12:00:00 done"])
+    tasks.save(long)
+    run = tasks.add("short job")
+    run.update(status="running", log=["12:00:01 web_search: tigers"])
+    tasks.save(run)
+    ui.show_jobs("")
+    out = text_of(console)
+    assert "rupees per" not in out and "…" in out and "12:00:00 done" not in out and "done  " in out
+    assert "web_search: tigers" in out
