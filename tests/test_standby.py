@@ -640,3 +640,15 @@ def test_the_first_prompt_shows_the_answer_template(tmp_path, monkeypatch):
     task = tasks.add("Find jobs. Give these details as lines: Company, Role, Link. Save in excel.", regular=True)
     assert "ITEM: <short name>\nCompany: ...\nRole: ...\nLink: ...\n" in tasks.turn_prompt(task)
     assert "ITEM: <short name>\n" not in tasks.turn_prompt(tasks.add("find cool projects", regular=True))
+
+
+def test_a_task_that_names_its_sheet_gets_that_name_on_the_tab_and_in_the_file(tmp_path):
+    from openpyxl import load_workbook
+    prompt = "Find jobs. create an excel sheet and save all entries in it ,name the sheet as interns."
+    task = {"id": "t12", "prompt": prompt, "items": []}
+    tasks.add_item(task, "ITEM: Acme Labs Intern\nCompany: Acme\nLink: https://x/1", tmp_path)
+    path = Path(task["sheet_file"])
+    assert path.name.startswith("interns-") and load_workbook(path).active.title == "interns"
+    old = tmp_path / f"{tasks._slug(prompt)}-{tasks.doc_base(task, tmp_path).name.split('-')[-1]}.xlsx"
+    old.write_bytes(path.read_bytes())          # a job from before the name was read keeps its own file
+    assert tasks.doc_base(task, tmp_path).with_suffix(".xlsx") == old

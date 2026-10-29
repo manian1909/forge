@@ -268,7 +268,18 @@ def doc_base(task, results_dir):
     same task run again (a new job, a restart) keeps adding to one sheet and its duplicate check sees every row."""
     import hashlib
     tag = hashlib.sha1(" ".join(task["prompt"].split()).lower().encode()).hexdigest()[:6]
-    return (results_dir or folder()) / f"{_slug(task['prompt'])}-{tag}"
+    where = results_dir or folder()
+    old = where / f"{_slug(task['prompt'])}-{tag}"
+    named = sheet_name(task["prompt"])
+    if not named or old.with_suffix(".xlsx").exists() or old.with_suffix(".md").exists():   # files made before the name was read stay in use
+        return old
+    return where / f"{_slug(named)}-{tag}"
+
+
+def sheet_name(prompt):
+    """The name the task asks for ('name the sheet as interns'), or ''."""
+    m = re.search(r"\bname\s+(?:the\s+)?(?:sheet|file|workbook)\s+(?:as|to|called)\s+[\"']?([\w -]{1,30}?)[\"']?\s*(?:[.,;\n]|$)", prompt, re.I)
+    return m.group(1).strip() if m else ""
 
 
 def _hm(seconds):
@@ -567,7 +578,7 @@ def add_item(task, answer, results_dir):
         f.write(f"\n## {len(task['items'])}. {name}\n\n{answer.strip()}\n")
     task["result_file"] = str(out)
     if SHEET_RE.search(task["prompt"]):
-        task["sheet_file"] = str(add_row(out.with_suffix(".xlsx"), answer))
+        task["sheet_file"] = str(add_row(out.with_suffix(".xlsx"), answer, sheet_name(task["prompt"])))
 
 
 def parse_row(answer):
@@ -578,7 +589,7 @@ def parse_row(answer):
     return {k: v for k, v in row.items() if v}
 
 
-def add_row(path, answer):
+def add_row(path, answer, title=""):
     """One 'Label: value' line per column. The harness writes the row, so the model never edits a workbook."""
     from openpyxl import Workbook, load_workbook
     from openpyxl.styles import Font
@@ -586,6 +597,8 @@ def add_row(path, answer):
     row = parse_row(answer)
     wb = load_workbook(path) if path.exists() else Workbook()
     ws = wb.active
+    if title:
+        ws.title = title[:31]           # Excel's limit for a sheet name
     header = [c.value for c in ws[1] if c.value]
     header += [k for k in row if k not in header]       # new labels become new columns on the right
     for i, h in enumerate(header, 1):
