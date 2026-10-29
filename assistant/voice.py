@@ -332,6 +332,10 @@ def stop_path():
     return forge_home() / "voice.stop"
 
 
+def exit_request_path():
+    return forge_home() / "exit.request"
+
+
 def running_pid():
     try:
         pid = int(lock_path().read_text().strip())
@@ -759,6 +763,20 @@ class TerminalBridge:
         if self.voice is not None:
             self.voice.follow_until = time.time() + self.voice.follow_s
             self.voice.follow_any = True
+
+
+def watch_exit_request(bridge, every=2.0):
+    """A phone request "exit" leaves a file; every couple of seconds the chat looks for it and quits like /exit."""
+    exit_request_path().unlink(missing_ok=True)         # one left from when no chat was open must not quit this one
+
+    def loop():
+        while True:
+            time.sleep(every)
+            if exit_request_path().exists():
+                exit_request_path().unlink(missing_ok=True)
+                bridge.inbox.put(("cmd", "/exit", ""))
+                bridge.poke()
+    threading.Thread(target=loop, daemon=True, name="jarvis-exit-watch").start()
 
 
 def start_in_terminal(ui, args, bridge=None):

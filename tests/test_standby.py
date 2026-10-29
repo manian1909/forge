@@ -695,3 +695,14 @@ def test_a_used_up_list_points_to_its_real_next_page(tmp_path, monkeypatch):
             {"role": "tool", "tool_call_id": "c", "content": "list ...\n[Next page of this list: https://x.example/jobs/batch/2028/page/2/]"}]
     tasks.use_up_pages(task, msgs)
     assert "Next pages of those lists, not used yet: https://x.example/jobs/batch/2028/page/2/" in tasks.turn_prompt(task)
+
+
+def test_a_background_job_that_is_a_quick_command_never_builds_an_agent(tmp_path, monkeypatch):
+    from assistant import desktop
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    ran = []
+    monkeypatch.setattr(desktop, "power", lambda what: ran.append(what) or "Locked the PC.")        # never lock the real PC
+    made = []
+    task = tasks.add("lock my pc")
+    done = tasks.run_one(task, lambda: made.append(1), None, lambda m: None)
+    assert ran == ["lock"] and made == [] and done["status"] == "done"

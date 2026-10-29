@@ -77,3 +77,44 @@ def test_a_repeating_job_gives_way_to_a_waiting_one(tmp_path, monkeypatch):
     one_off.update(status="done")
     tasks.save(one_off)
     assert tasks.next_task()["id"] == regular["id"]
+
+
+def phone(tmp_path, monkeypatch, prompt):
+    """Queue one phone request with the desktop and the voice service faked; returns the task and what ran."""
+    from assistant import commands, desktop, tasks, voice
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    monkeypatch.setattr(gtasks, "has_credentials", lambda k: True)
+    monkeypatch.setattr(gtasks, "prompts_waiting", lambda k: [("g1", "@default", prompt)])
+    monkeypatch.setattr(gtasks, "deliver", lambda *a: None)
+    ran = []
+    monkeypatch.setattr(desktop, "power", lambda what: ran.append(("power", what)) or "Locked the PC.")      # never lock the real PC
+    monkeypatch.setattr(desktop, "play_music", lambda q, s="youtube_music": ran.append(("play", q)) or f"Playing {q}.")
+    monkeypatch.setattr(voice, "running_pid", lambda: None)
+    monkeypatch.setattr(voice, "start_service", lambda *a: 4242)
+    tasks.sync_google(lambda m: None)
+    return tasks.all_tasks()[0], ran
+
+
+def test_a_phone_lock_request_runs_at_once_without_a_model(tmp_path, monkeypatch):
+    task, ran = phone(tmp_path, monkeypatch, "lock my pc, press windows and l , don't shut down")
+    assert ran == [("power", "lock")] and task["status"] == "done" and task["answer"] == "Locked the PC."
+
+
+def test_a_phone_play_request_on_my_laptop_plays_the_song(tmp_path, monkeypatch):
+    task, ran = phone(tmp_path, monkeypatch, "play believer on my laptop")
+    assert ran == [("play", "believer")] and task["status"] == "done"
+
+
+def test_a_phone_request_for_the_model_stays_queued(tmp_path, monkeypatch):
+    task, ran = phone(tmp_path, monkeypatch, "what is the capital of france")
+    assert ran == [] and task["status"] == "queued"
+
+
+def test_phone_listening_and_exit_requests(tmp_path, monkeypatch):
+    from assistant import voice
+    task, _ = phone(tmp_path, monkeypatch, "start listening")
+    assert task["status"] == "done" and "4242" in task["answer"]
+    task, _ = phone(tmp_path.joinpath("b"), monkeypatch, "stop listening")
+    assert task["answer"] == "Nothing was listening."
+    task, _ = phone(tmp_path.joinpath("c"), monkeypatch, "exit")
+    assert voice.exit_request_path().exists() and task["status"] == "done"

@@ -644,6 +644,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         except OSError:
             pass
     task["log_file"] = str(job_log)
+    if not task.get("regular") and not task["messages"] and try_quick(task, say):      # /bg and phone requests too
+        return task
 
     def journal(messages):
         latest = load(task["id"]) or {}
@@ -836,6 +838,50 @@ def phone_confirm(base, log):
     return confirm
 
 
+def listener_control(command):
+    """Phone versions of the listening phrases: stop the mic (the same 'step aside' file the terminal chat uses), start the
+    background listener, or ask the open terminal chat to quit (it watches exit.request)."""
+    from . import voice
+    if command == "/listen off":
+        pid = voice.running_pid()
+        if not pid:
+            return "Nothing was listening."
+        voice.stop_path().write_text(str(pid))
+        end = time.time() + 5
+        while time.time() < end and voice.running_pid() == pid:
+            time.sleep(0.2)
+        voice.stop_path().unlink(missing_ok=True)
+        return "Stopped listening."
+    if command == "/listen on":
+        return "Already listening." if voice.running_pid() else f"Started listening (pid {voice.start_service()})."
+    voice.exit_request_path().write_text(str(time.time()))
+    return "Asked jarvis to exit."
+
+
+def try_quick(task, say):
+    """A simple desktop command (lock the PC, play a song, open an app, stop listening) is done at once with no model.
+    Returns True when it was handled; the task is then done or failed."""
+    from . import commands, voicemodes
+    prompt = task["prompt"]
+    mode = voicemodes.parse(prompt)
+    try:
+        if mode and mode[0] in ("/listen off", "/listen on", "/exit"):
+            result = listener_control(mode[0])
+        else:
+            cmd = commands.parse(prompt)
+            if cmd is None:
+                return False
+            result = commands.run(cmd)
+    except Exception as e:  # noqa: BLE001 - a failed quick command is reported, not retried with the model
+        result = f"Error: {type(e).__name__}: {str(e)[:120]}"
+    task["answer"] = result
+    task["status"] = "failed" if result.startswith(("Error", "Could not")) else "done"
+    task["log"].append(f"{time.strftime('%H:%M:%S')} quick command: {result}")
+    say(f"[{task['id']}] quick command, no model: {result}")
+    save(task)
+    return True
+
+
 def sync_google(say):
     """One pass: queue every new  jarvis "..."  task, and hand finished answers back as Google Tasks."""
     from . import gtasks
@@ -851,6 +897,7 @@ def sync_google(say):
         save(task)
         gtasks.mark_seen(gid)           # after the task is on disk: a crash in between repeats the job, never loses it
         say(f"google task -> queued {task['id']}: {prompt[:80]}")
+        try_quick(task, say)            # a simple command runs now, ahead of the queue and without the model
     for task in all_tasks():
         if task.get("gtask") and task["status"] in ("done", "failed") and not task.get("delivered"):
             gtasks.deliver(lookup_key, task["gtask"], task["prompt"], task["answer"], task["status"] == "done")

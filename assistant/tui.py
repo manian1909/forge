@@ -1190,6 +1190,9 @@ def main(argv=None):
             console.print("[dim]listening: say [bold]Jarvis[/bold] then what you want (music, volume, open things, or any request; "
                           "'auto mode', 'reset', 'speak on' and the other / commands work by voice too). "
                           "--no-listen turns this off.[/dim]")
+    from . import voice
+    bridge = bridge or voice.TerminalBridge(ui)         # also with no microphone: the phone's "exit" arrives through it
+    voice.watch_exit_request(bridge)
     try:
         ui.repl(first_prompt=task, bridge=bridge)
     finally:
