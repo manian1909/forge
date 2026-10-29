@@ -633,3 +633,10 @@ def test_two_different_postings_with_one_link_get_the_listing_reason_not_a_false
     why = tasks.content_problem(task, row.format("Beta"), tmp_path)
     assert why.startswith("link is a listing page, not the posting") and why != "already in the sheet"
     assert tasks.content_problem(task, row.format("Beta").replace("batch/2028", "acme/42"), tmp_path) == ""
+
+
+def test_the_first_prompt_shows_the_answer_template(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("Find jobs. Give these details as lines: Company, Role, Link. Save in excel.", regular=True)
+    assert "ITEM: <short name>\nCompany: ...\nRole: ...\nLink: ...\n" in tasks.turn_prompt(task)
+    assert "ITEM: <short name>\n" not in tasks.turn_prompt(tasks.add("find cool projects", regular=True))

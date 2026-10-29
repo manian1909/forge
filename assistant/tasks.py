@@ -381,6 +381,9 @@ def turn_prompt(task):
     extra = ((f" Pages already used up, do not open again: {'; '.join(used)}." if used else "") +
              (f" Searches already run, use a different one: {'; '.join(queries)}." if queries else "") +
              (f" This round: {sources[stats_of(task)['rounds'] % len(sources)]}." if sources else ""))
+    fields = requested_fields(task["prompt"]) if SHEET_RE.search(task["prompt"]) else []
+    if fields:                      # shown before the first answer, not only after a bad one
+        extra += " Answer in exactly this form, nothing else:\nITEM: <short name>\n" + "\n".join(f"{f}: ..." for f in fields) + "\n"
     return (f"{task['prompt']}\n\n(Repeating job. Do exactly ONE new item this round, then stop. Actually open its page "
             "(fetch_url, or its README/API with http_request) and write it up in detail: what it is, its main features, "
             "how it works, popularity or numbers, and what is notable. If the page is empty, blocked or an error, pick a "
