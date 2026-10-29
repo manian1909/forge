@@ -151,3 +151,10 @@ def test_job_follow_ups_get_the_jobs_recipe_but_code_questions_do_not(tmp_path, 
     assert "jobs" in names("and tell me ur avg pace, success and fail rate")
     assert "jobs" in names("how many entries did the job fill, and the avg time?")
     assert names("what's the success rate of this regression") == []
+
+
+def test_a_job_status_turn_is_not_saved_as_experience(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    turn = tool_turn("status of job 20", "{}", "job 20: running")
+    turn[1]["tool_calls"][0]["function"]["name"] = "jarvis_jobs"
+    assert experience.record("status of job 20", turn, "It is running.") is None and experience.load() == []

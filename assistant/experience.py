@@ -78,7 +78,7 @@ def steps_of(turn):
 def record(task, turn, answer, good=False):
     """Save a finished turn. ``turn`` is the agent's messages for it, starting with the user message."""
     steps = steps_of(turn)
-    if not steps:
+    if not steps or all(s["tool"] == "jarvis_jobs" for s in steps):    # a status answer is a snapshot; replaying it copies stale numbers
         return None
     turn = [dict(turn[0], content=task)] + turn[1:]       # without the skill and memory notes that were added to it
     row = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "task": task, "steps": steps, "answer": answer[:600],
