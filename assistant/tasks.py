@@ -474,6 +474,10 @@ def content_problem(task, answer, results_dir):
             got /= 12                      # '3.5 LPA' against 'per month': compare like with like
         if got < need or (got == need and t.group(1).lower() != "at least" and t.group(1).lower() != "minimum of"):
             return f"{money} {got:,.0f} is not {t.group(1).lower()} {need:,.0f}"
+    from .tools import norm_url
+    link = re.search(r"https?://\S+", next((row[k] for k in row if k.lower() in LINK_KEYS), ""))
+    if link and norm_url(link.group(0)) in {norm_url(u) for u in task.get("used_pages", []) + task.get("links", [])}:
+        return "link is a listing page, not the posting; open the posting and give its own address"
     path = doc_base(task, results_dir).with_suffix(".xlsx")
     if path.exists():
         from openpyxl import load_workbook
@@ -551,6 +555,9 @@ def add_item(task, answer, results_dir):
     name = (m.group(1) if m else answer.strip().splitlines()[0])[:80].strip(" *")
     task["items"].append(name)
     stats_of(task)["filed"] += 1
+    link = re.search(r"https?://\S+", next((v for k, v in parse_row(answer).items() if k.lower() in LINK_KEYS), ""))
+    if link:
+        task.setdefault("links", []).append(link.group(0).rstrip(").,>"))
     out = doc_base(task, results_dir).with_suffix(".md")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "a", encoding="utf-8") as f:

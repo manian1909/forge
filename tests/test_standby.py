@@ -445,6 +445,8 @@ def test_the_same_posting_is_not_added_to_the_sheet_twice(tmp_path):
     reply = "ITEM: CGI\nCompany: CGI\nRole: Apprentice\nLink: http://x/cgi"
     assert tasks.content_problem(task, reply, tmp_path) == ""
     tasks.add_item(task, reply, tmp_path)
+    assert tasks.content_problem(task, reply.replace("CGI", "Cgi Group"), tmp_path).startswith("link is a listing page")   # another name, same link
+    task["links"] = []                                      # a job from before links were remembered: the sheet itself catches it
     assert tasks.content_problem(task, reply, tmp_path) == "already in the sheet"
     assert tasks.content_problem(task, reply.replace("CGI", "Cgi Group"), tmp_path) == "already in the sheet"   # same link, new name
     assert tasks.content_problem(task, reply.replace("/cgi", "/other"), tmp_path) == ""
@@ -621,3 +623,13 @@ def test_used_up_pages_are_not_opened_again_and_the_prompt_says_where_to_look(tm
     box.used_pages = task["used_pages"]
     monkeypatch.setattr(httpx, "get", lambda *a, **k: pytest.fail("a used-up page must not be fetched"))
     assert "used up in earlier rounds" in box.fetch_url("http://www.listing.example/batch/2028/")
+
+
+def test_two_different_postings_with_one_link_get_the_listing_reason_not_a_false_duplicate(tmp_path):
+    task = {"id": "t11", "prompt": "jobs into excel", "items": []}
+    row = "ITEM: {0} Labs Intern\nCompany: {0}\nRole: Intern\nLink: https://jobs.example/batch/2028"
+    tasks.add_item(task, row.format("Acme"), tmp_path)
+    assert task["links"] == ["https://jobs.example/batch/2028"]
+    why = tasks.content_problem(task, row.format("Beta"), tmp_path)
+    assert why.startswith("link is a listing page, not the posting") and why != "already in the sheet"
+    assert tasks.content_problem(task, row.format("Beta").replace("batch/2028", "acme/42"), tmp_path) == ""
