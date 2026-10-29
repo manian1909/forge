@@ -557,3 +557,33 @@ def test_a_waiting_request_takes_over_from_a_paused_repeating_job(tmp_path, monk
 
     done = tasks.run_one(job, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
     assert done["status"] == "queued" and tasks.next_task()["prompt"] == "say hi"
+
+
+def test_a_repeating_job_counts_its_candidates_and_remembers_a_rejected_name_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("Find internships with stipend above 50,000. Save in excel.", regular=True)
+    fetch = [{"role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": "fetch_url"}}]},
+             {"role": "tool", "tool_call_id": "c", "content": "page " * 300}]
+    row = "ITEM: {0} Labs Intern\nCompany: {0}\nStipend: {1}"
+    replies = [row.format("Acme", "60,000"), row.format("Cgi", "40,000")]
+
+    class FakeAgent:
+        llm = object()
+        messages = []
+
+        def run(self, prompt, **kw):
+            self.messages = fetch
+            return replies.pop(0), []
+
+        def resume(self, prompt, messages, **kw):          # asked again, it names the same item; the next ask ends the test
+            self.messages = messages
+            if len(messages) >= len(fetch) + 2:
+                tasks.cancel(task["id"])
+            return row.format("Cgi", "40,000"), []
+
+    tasks.run_one(task, FakeAgent, None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
+    done = tasks.load(task["id"])
+    s = done["stats"]
+    assert (s["candidates"], s["filed"], s["rounds"]) == (3, 1, 2)
+    assert s["reasons"] == {"figure too low": 1, "repeat of an earlier one": 1}
+    assert done["skipped"] == ["Cgi Labs Intern"] and s["active_s"] >= 0

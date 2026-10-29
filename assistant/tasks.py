@@ -80,7 +80,39 @@ def add(prompt, regular=False):
     task = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{n}", "prompt": prompt, "status": "queued", "created": time.time(),
             "messages": [], "answer": "", "errors": 0, "rounds": 0, "pauses": 0, "paused_s": 0.0, "log": [],
             "regular": regular, "items": [], "bad_turns": 0}
+    stats_of(task)
     return save(task)
+
+
+def stats_of(task):
+    """The task's counters (old tasks get theirs the first time they run); describe() turns them into numbers."""
+    return task.setdefault("stats", {"started": task.get("created", time.time()), "active_s": 0.0, "rounds": 0, "searches": 0,
+                                     "pages": 0, "candidates": 0, "filed": 0, "reasons": {}})
+
+
+REASON_LABELS = ((r"already filed or rejected", "repeat of an earlier one"), (r"already in the sheet", "already in the sheet"),
+                 (r"is not (?:above|over|more than|greater than|exceeding|at least|minimum of)", "figure too low"),
+                 (r"is not a figure", "figure not stated"), (r"does not include", "wrong year"),
+                 (r"does not mention", "year not on the page"), (r"does not show the", "figure not on the linked page"),
+                 (r"did not open", "link did not open"), (r"no web link", "no link"), (r"listing page", "listing page, not the posting"),
+                 (r"stopped early|no ITEM line|too short|requested fields|field: value", "wrong answer form"),
+                 (r"no page was opened|only searched", "no page opened"))
+
+
+def note_reason(task, why, candidate=True):
+    """Count one verdict on an item (``candidate``) and why it went wrong, under a short label."""
+    s = stats_of(task)
+    s["candidates"] += candidate
+    if why:
+        label = next((l for pat, l in REASON_LABELS if re.search(pat, why, re.I)), re.split(r"[\d'\"(]", why)[0].strip()[:40] or "other")
+        s["reasons"][label] = s["reasons"].get(label, 0) + 1
+
+
+def skip(task, name, why):
+    """Remember a rejected name once; the full reason for it is kept for the model and the avoid banners."""
+    if not _name_key_in(name, task):
+        task["skipped"] = task.get("skipped", []) + [name]
+        task.setdefault("skip_why", {})[name] = why
 
 
 def find(prefix):
@@ -446,6 +478,7 @@ def add_item(task, answer, results_dir):
     m = re.search(r"ITEM:\s*(.+)", answer)
     name = (m.group(1) if m else answer.strip().splitlines()[0])[:80].strip(" *")
     task["items"].append(name)
+    stats_of(task)["filed"] += 1
     out = doc_base(task, results_dir).with_suffix(".md")
     out.parent.mkdir(parents=True, exist_ok=True)
     with open(out, "a", encoding="utf-8") as f:
@@ -497,6 +530,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
     def log(m):
         line = f"{time.strftime('%H:%M:%S')} {m}"
         task["log"].append(line)
+        line = f"{time.strftime('%m-%d')} {line}"       # the file spans days; the short log in the task does not need it
         say(f"[{task['id']}] {m}")
         try:                       # a plain file you can open (or tail) while the job runs
             job_log.parent.mkdir(parents=True, exist_ok=True)
@@ -538,7 +572,13 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         waited_before = getattr(agent.llm, "waited", 0.0)
         task["status"] = "running"
         save(task)
-        hooks = dict(on_tool=lambda n, a: log(f"{n}: {_target(a)}"),
+        def on_tool(n, a):
+            s = stats_of(task)
+            s["searches"] += n == "web_search"
+            s["pages"] += n in ("fetch_url", "http_request")
+            log(f"{n}: {_target(a)}")
+        started = time.monotonic()
+        hooks = dict(on_tool=on_tool,
                      on_result=lambda n, r: log(f"  -> {len(r)} chars: {' '.join(r.split())[:140] if r.strip() else '(no output)'}"),
                      on_retry=lambda why: log(f"retrying: {why}"))
         try:
@@ -549,6 +589,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 answer, _ = agent.resume(turn_prompt(task), task["messages"], **hooks)
             else:
                 log("starting")
+                stats_of(task)["rounds"] += 1
                 answer, _ = agent.run(turn_prompt(task), hints=hints_for(task["prompt"]) if hints_for else "", **hooks)
         except Cancelled:
             say(f"[{task['id']}] cancelled")
@@ -572,7 +613,10 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             log(f"error ({type(e).__name__}: {str(e)[:120]}); retrying in {wait}s from the last saved step")
             save(task)
             sleep(wait)
+            started += wait             # the retry wait is not working time
             continue
+        finally:                        # working time: model and tools, not the waits for a game or between items
+            stats_of(task)["active_s"] += max(0.0, time.monotonic() - started - (getattr(agent.llm, "waited", 0.0) - waited_before))
         task["messages"] = agent.messages
         task["paused_s"] += getattr(agent.llm, "waited", 0.0) - waited_before
         if answer.startswith("(stopped: too many tool steps") and task["rounds"] + 1 < MAX_ROUNDS:
@@ -588,6 +632,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             ok, name, why = good_item(answer, agent.messages, fields, bool(SHEET_RE.search(task["prompt"])))
             if not ok and task.get("nudges", 0) < MAX_NUDGES and not answer.startswith("(stopped"):
                 opened = opened_a_page(agent.messages)           # searched only -> open a result; opened -> answer properly
+                note_reason(task, "wrong answer form" if opened else "only searched", candidate=False)
                 task["nudges"] = task.get("nudges", 0) + 1
                 task["messages"] = agent.messages + [{"role": "user", "content": (NUDGE_FORMAT + (f" Use exactly these field names, one per line: {', '.join(fields)}." if fields else ""))
                                                   if opened else NUDGE}]
@@ -599,8 +644,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 ok = not why
                 if not ok and task.get("nudges", 0) < MAX_NUDGES:
                     task["nudges"] = task.get("nudges", 0) + 1
-                    task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
-                    task.setdefault("skip_why", {})[name] = why
+                    skip(task, name, why)
+                    note_reason(task, why)
                     task["messages"] = agent.messages + [{"role": "user", "content": NUDGE_REJECTED.format(name=name, why=why)}]
                     log(f"item rejected ({name}): {why}; asking for a different one from the same pages")
                     save(task)
@@ -608,8 +653,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             task["messages"], task["rounds"], task["nudges"] = [], 0, 0
             if not ok:                    # empty page, blocked site, thin answer: note it and move on to a different item
                 task["bad_turns"] += 1
-                task["skipped"] = (task.get("skipped", []) + [name])[-REGULAR_REMEMBER:]
-                task.setdefault("skip_why", {})[name] = why
+                skip(task, name, why)
+                note_reason(task, why)
                 log(f"item failed ({name}): {why}; trying another. The answer began: {' '.join(answer.split())[:160]!r}")
                 if task["bad_turns"] >= MAX_BAD_TURNS:     # a repeating job runs until cancelled: cool off, then keep trying
                     log(f"{task['bad_turns']} failed items in a row; resting {BAD_REST // 60} min, then trying again")
@@ -618,6 +663,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                     sleep(BAD_REST)
             else:
                 task["bad_turns"] = 0
+                note_reason(task, "")
                 add_item(task, answer, results_dir)
                 log(f"item {len(task['items'])} saved: {task['items'][-1]}")
             if any(t["status"] in OPEN and not t.get("regular") for t in all_tasks()):
