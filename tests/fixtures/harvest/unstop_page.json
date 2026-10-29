@@ -1,0 +1,1077 @@
+{
+ "data": {
+  "total": 589,
+  "current_page": 1,
+  "last_page": 20,
+  "data": [
+   {
+    "id": 1783811,
+    "public_url": "internships/campus-ambassador-flirk-1783811",
+    "title": "Campus Ambassador",
+    "organization_id": 2119253,
+    "type": "jobs",
+    "subtype": "internships",
+    "regn_open": 1,
+    "updated_at": "2026-10-29T17:14:27+05:30",
+    "region": "online",
+    "visibility": "public",
+    "short_id": "QDt7eXo",
+    "organisation": {
+     "id": 2119253,
+     "name": "Flirk",
+     "public_url": "c/flirk-2119253",
+     "logoUrl": "https://d8it4huxumps7.cloudfront.net/images/partners/new_organisation_image-XQZwJe7Hq11756199414pmhSMwrEVW.png",
+     "logoUrl2": "https://d8it4huxumps7.cloudfront.net/images/partners/new_organisation_image-XQZwJe7Hq11756199414pmhSMwrEVW.png",
+     "show_evaluator_login_link": false,
+     "official_email_domains": null,
+     "tier": null
+    },
+    "seo_url": "https://unstop.com/internships/campus-ambassador-flirk-1783811",
+    "status": "LIVE",
+    "tags": [],
+    "isPaid": false,
+    "short_url": "https://unstop.com/o/QDt7eXo",
+    "workfunction": [
+     {
+      "id": 1976,
+      "name": "Campus Ambassador",
+      "description": "",
+      "created_at": "2026-02-06T23:31:46+05:30",
+      "updated_at": "2026-02-06T23:31:46+05:30",
+      "work_function_name": null,
+      "batch_id": 11,
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 1976,
+       "id": 6713835,
+       "ai_generated": true
+      }
+     }
+    ],
+    "assignedTag": {
+     "tag": null
+    },
+    "filters": [
+     {
+      "id": 422,
+      "name": "Engineering Students",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "engineering",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/engineering.svg"
+     },
+     {
+      "id": 424,
+      "name": "Postgraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "postgraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/postgraduate.svg"
+     },
+     {
+      "id": 426,
+      "name": "Undergraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "undergraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/undergraduate.svg"
+     },
+     {
+      "id": 4022,
+      "name": "Management",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     },
+     {
+      "id": 4023,
+      "name": "Medical",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     },
+     {
+      "id": 4024,
+      "name": "Law",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     },
+     {
+      "id": 4025,
+      "name": "Arts, Commerce, Sciences & Others",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     }
+    ],
+    "required_skills": [
+     {
+      "id": 645012,
+      "skill": "Social Media Content Creation",
+      "skill_name": "Social Media Content Creation",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 645012,
+       "id": 6713830,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 647347,
+      "skill": "Social Media Marketing (SMM)",
+      "skill_name": "Social Media Marketing (SMM)",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 647347,
+       "id": 6713831,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 644324,
+      "skill": "Marketing Campaign Planning",
+      "skill_name": "Marketing Campaign Planning",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 644324,
+       "id": 6713832,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 645803,
+      "skill": "Community Engagement",
+      "skill_name": "Community Engagement",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 645803,
+       "id": 6713833,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 645879,
+      "skill": "Creative Thinking",
+      "skill_name": "Creative Thinking",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 645879,
+       "id": 6713834,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 645012,
+      "skill": "Social Media Content Creation",
+      "skill_name": "Social Media Content Creation",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 645012,
+       "id": 6713823,
+       "ai_generated": false
+      }
+     },
+     {
+      "id": 646358,
+      "skill": "Ideation",
+      "skill_name": "Ideation",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 646358,
+       "id": 6713824,
+       "ai_generated": false
+      }
+     },
+     {
+      "id": 645879,
+      "skill": "Creative Thinking",
+      "skill_name": "Creative Thinking",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 645879,
+       "id": 6713825,
+       "ai_generated": false
+      }
+     },
+     {
+      "id": 644324,
+      "skill": "Marketing Campaign Planning",
+      "skill_name": "Marketing Campaign Planning",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 644324,
+       "id": 6713826,
+       "ai_generated": false
+      }
+     },
+     {
+      "id": 645969,
+      "skill": "Design Thinking",
+      "skill_name": "Design Thinking",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 645969,
+       "id": 6713827,
+       "ai_generated": false
+      }
+     },
+     {
+      "id": 645802,
+      "skill": "Communication Skills",
+      "skill_name": "Communication Skills",
+      "pivot": {
+       "entity_id": 1783811,
+       "subject_id": 645802,
+       "id": 6713828,
+       "ai_generated": false
+      }
+     }
+    ],
+    "locations": [
+     {
+      "id": 1882238,
+      "city": "Mumbai",
+      "state": "Maharashtra",
+      "country": "India",
+      "addressable_id": 1783811,
+      "addressable_type": "App\\Model\\Opportunity"
+     }
+    ],
+    "jobDetail": {
+     "entity_id": 1783811,
+     "max_salary": null,
+     "currency": "fa-rupee",
+     "locations": [
+      "Mumbai"
+     ],
+     "type": "wfh",
+     "min_salary": null,
+     "show_salary": 1,
+     "min_experience": null,
+     "max_experience": null,
+     "timing": "part_time",
+     "paid_unpaid": "unpaid",
+     "pay_in": "monthly",
+     "not_disclosed": false
+    },
+    "end_date": "2026-11-12T00:00:00+05:30",
+    "approved_date": "2026-10-29 17:14:27 GMT+0530",
+    "viewsCount": 1,
+    "registerCount": 0,
+    "regnRequirements": {
+     "opportunity_id": 1783811,
+     "start_regn_dt": "2026-10-29T00:00:00+05:30",
+     "end_regn_dt": "2026-11-12T00:00:00+05:30",
+     "show_deadline": 1,
+     "min_team_size": 1,
+     "max_team_size": 1,
+     "work_location_type": "city",
+     "eligibility": "{\"sector\":[\"students\"],\"engineering\":[],\"bSchools\":[],\"arts\":[],\"medicine\":[],\"law\":[],\"others\":[\"all\"],\"experience\":[\"all\"],\"studentPassoutYearsSelected\":[2028,2027],\"fresherPassoutYearsSelected\":[\"all\"],\"schoolFilteredClasses\":[\"all\"],\"minMarks\":{\"high_school_perc\":0,\"high_school_cgpa\":0},\"locations\":[],\"location_type\":\"all\",\"professionalEligibility\":null,\"fresherEligibility\":null}",
+     "reg_status": "STARTED",
+     "remainingDaysArray": {
+      "durations": 13,
+      "text": " days left"
+     },
+     "remain_days": "13 days left",
+     "remaining_time": 1126725
+    }
+   },
+   {
+    "id": 1784083,
+    "public_url": "internships/sales-marketing-internship-primebulls-financial-services-1784083",
+    "title": "Sales & Marketing Internship",
+    "organization_id": 2080153,
+    "type": "jobs",
+    "subtype": "internships",
+    "regn_open": 1,
+    "updated_at": "2026-10-29T20:12:57+05:30",
+    "region": "online",
+    "visibility": "public",
+    "short_id": "voSeCPW",
+    "organisation": {
+     "id": 2080153,
+     "name": "Primebulls Financial services",
+     "public_url": "c/primebulls-financial-services-2080153",
+     "logoUrl": "https://d8it4huxumps7.cloudfront.net/images/partners/new_organisation_image-G2OEG8ZYzB1142947357LMNP27405Y.png",
+     "logoUrl2": "https://d8it4huxumps7.cloudfront.net/images/partners/new_organisation_image-G2OEG8ZYzB1142947357LMNP27405Y.png",
+     "show_evaluator_login_link": false,
+     "official_email_domains": null,
+     "tier": null
+    },
+    "seo_url": "https://unstop.com/internships/sales-marketing-internship-primebulls-financial-services-1784083",
+    "status": "LIVE",
+    "tags": [],
+    "isPaid": false,
+    "short_url": "https://unstop.com/o/voSeCPW",
+    "workfunction": [
+     {
+      "id": 1995,
+      "name": "Sales",
+      "description": "",
+      "created_at": "2026-02-06T23:31:46+05:30",
+      "updated_at": "2026-02-06T23:31:46+05:30",
+      "work_function_name": null,
+      "batch_id": 11,
+      "pivot": {
+       "entity_id": 1784083,
+       "subject_id": 1995,
+       "id": 6713973,
+       "ai_generated": true
+      }
+     }
+    ],
+    "assignedTag": {
+     "tag": null
+    },
+    "filters": [
+     {
+      "id": 424,
+      "name": "Postgraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "postgraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/postgraduate.svg"
+     },
+     {
+      "id": 426,
+      "name": "Undergraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "undergraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/undergraduate.svg"
+     },
+     {
+      "id": 4022,
+      "name": "Management",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     },
+     {
+      "id": 4025,
+      "name": "Arts, Commerce, Sciences & Others",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     }
+    ],
+    "required_skills": [
+     {
+      "id": 645802,
+      "skill": "Communication Skills",
+      "skill_name": "Communication Skills",
+      "pivot": {
+       "entity_id": 1784083,
+       "subject_id": 645802,
+       "id": 6713968,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 644883,
+      "skill": "Sales Prospecting",
+      "skill_name": "Sales Prospecting",
+      "pivot": {
+       "entity_id": 1784083,
+       "subject_id": 644883,
+       "id": 6713969,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 647347,
+      "skill": "Social Media Marketing (SMM)",
+      "skill_name": "Social Media Marketing (SMM)",
+      "pivot": {
+       "entity_id": 1784083,
+       "subject_id": 647347,
+       "id": 6713970,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 646541,
+      "skill": "Lead Qualification",
+      "skill_name": "Lead Qualification",
+      "pivot": {
+       "entity_id": 1784083,
+       "subject_id": 646541,
+       "id": 6713971,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 643835,
+      "skill": "Financial Services Industry Knowledge",
+      "skill_name": "Financial Services Industry Knowledge",
+      "pivot": {
+       "entity_id": 1784083,
+       "subject_id": 643835,
+       "id": 6713972,
+       "ai_generated": true
+      }
+     }
+    ],
+    "locations": [
+     {
+      "id": 1882266,
+      "city": "Delhi",
+      "state": "Delhi",
+      "country": "India",
+      "addressable_id": 1784083,
+      "addressable_type": "App\\Model\\Opportunity"
+     }
+    ],
+    "jobDetail": {
+     "entity_id": 1784083,
+     "max_salary": 15000,
+     "currency": "fa-rupee",
+     "locations": [
+      "Delhi"
+     ],
+     "type": "in_office",
+     "min_salary": 8000,
+     "show_salary": 1,
+     "min_experience": null,
+     "max_experience": null,
+     "timing": "full_time",
+     "paid_unpaid": "paid",
+     "pay_in": "monthly",
+     "not_disclosed": false
+    },
+    "end_date": "2026-11-13T17:13:19+05:30",
+    "approved_date": "2026-10-29 17:21:41 GMT+0530",
+    "viewsCount": 1,
+    "registerCount": 1,
+    "regnRequirements": {
+     "opportunity_id": 1784083,
+     "start_regn_dt": "2026-10-29T17:13:20+05:30",
+     "end_regn_dt": "2026-11-13T17:13:19+05:30",
+     "show_deadline": 1,
+     "min_team_size": 1,
+     "max_team_size": 1,
+     "work_location_type": "city",
+     "eligibility": "{\"sector\":[\"students\"],\"engineering\":[],\"bSchools\":[\"allCourses\",{\"course\":\"mba1\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":1},{\"course\":\"mba2\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bba\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"bSchoolOthers\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"bcom\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"mcom\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bhm\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"ca\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"cs\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"pgdm\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"execMba\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":1},{\"course\":\"ipm\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":5},{\"course\":\"phdManagement\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3}],\"arts\":[\"allCourses\",{\"course\":\"bsc\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"msc\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"ba\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"ma\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"artsOthers\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"mdes\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"march\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bdes\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"barch\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":5},{\"course\":\"bftech\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"bplan\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"mplan\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"phdArts\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":5},{\"course\":\"mftech\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bfa\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"mfa\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bs\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"ms\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bed\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"med\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"beled\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"bped\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2}],\"medicine\":[],\"law\":[],\"others\":[\"all\"],\"experience\":[\"all\"],\"studentPassoutYearsSelected\":[\"all\"],\"fresherPassoutYearsSelected\":[\"all\"],\"schoolFilteredClasses\":[\"all\"],\"minMarks\":{\"high_school_perc\":0,\"high_school_cgpa\":0},\"locations\":[],\"location_type\":\"all\",\"professionalEligibility\":null,\"fresherEligibility\":null}",
+     "reg_status": "STARTED",
+     "remainingDaysArray": {
+      "durations": 14,
+      "text": " days left"
+     },
+     "remain_days": "14 days left",
+     "remaining_time": 1275134
+    }
+   },
+   {
+    "id": 1784138,
+    "public_url": "internships/tech-internship-internship-mela-20-2026-parihar-innovations-private-limited-1784138",
+    "title": "Tech Internship",
+    "organization_id": 1788062,
+    "type": "jobs",
+    "subtype": "internships",
+    "regn_open": 1,
+    "updated_at": "2026-10-29T18:17:53+05:30",
+    "region": "online",
+    "visibility": "public",
+    "short_id": "GvoBp8O",
+    "organisation": {
+     "id": 1788062,
+     "name": "Parihar Innovations Private Limited",
+     "public_url": "c/parihar-innovations-private-limited-1788062",
+     "logoUrl": "https://d8it4huxumps7.cloudfront.net/images/partners/new_organisation_image-1zDPiOTpUL5998277038tFcbTHhHa.png",
+     "logoUrl2": "https://d8it4huxumps7.cloudfront.net/images/partners/new_organisation_image-1zDPiOTpUL5998277038tFcbTHhHa.png",
+     "show_evaluator_login_link": false,
+     "official_email_domains": null,
+     "tier": null
+    },
+    "seo_url": "https://unstop.com/internships/tech-internship-internship-mela-20-2026-parihar-innovations-private-limited-1784138",
+    "status": "LIVE",
+    "tags": [],
+    "isPaid": false,
+    "short_url": "https://unstop.com/o/GvoBp8O",
+    "workfunction": [
+     {
+      "id": 2005,
+      "name": "Frontend Development",
+      "description": "",
+      "created_at": "2026-02-06T23:31:46+05:30",
+      "updated_at": "2026-02-06T23:31:46+05:30",
+      "work_function_name": null,
+      "batch_id": 11,
+      "pivot": {
+       "entity_id": 1784138,
+       "subject_id": 2005,
+       "id": 6714618,
+       "ai_generated": true
+      }
+     }
+    ],
+    "assignedTag": {
+     "tag": null
+    },
+    "filters": [
+     {
+      "id": 422,
+      "name": "Engineering Students",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "engineering",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/engineering.svg"
+     },
+     {
+      "id": 424,
+      "name": "Postgraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "postgraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/postgraduate.svg"
+     },
+     {
+      "id": 426,
+      "name": "Undergraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "undergraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/undergraduate.svg"
+     },
+     {
+      "id": 4022,
+      "name": "Management",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     },
+     {
+      "id": 4023,
+      "name": "Medical",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     },
+     {
+      "id": 4024,
+      "name": "Law",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     },
+     {
+      "id": 4025,
+      "name": "Arts, Commerce, Sciences & Others",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     }
+    ],
+    "required_skills": [
+     {
+      "id": 644778,
+      "skill": "React.js",
+      "skill_name": "React.js",
+      "pivot": {
+       "entity_id": 1784138,
+       "subject_id": 644778,
+       "id": 6714613,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 643226,
+      "skill": "API Development (REST)",
+      "skill_name": "API Development (REST)",
+      "pivot": {
+       "entity_id": 1784138,
+       "subject_id": 643226,
+       "id": 6714614,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 644004,
+      "skill": "HTML",
+      "skill_name": "HTML",
+      "pivot": {
+       "entity_id": 1784138,
+       "subject_id": 644004,
+       "id": 6714615,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 643560,
+      "skill": "CSS",
+      "skill_name": "CSS",
+      "pivot": {
+       "entity_id": 1784138,
+       "subject_id": 643560,
+       "id": 6714616,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 646248,
+      "skill": "Git Version Control",
+      "skill_name": "Git Version Control",
+      "pivot": {
+       "entity_id": 1784138,
+       "subject_id": 646248,
+       "id": 6714617,
+       "ai_generated": true
+      }
+     }
+    ],
+    "locations": [],
+    "jobDetail": {
+     "entity_id": 1784138,
+     "max_salary": null,
+     "currency": "fa-rupee",
+     "locations": [],
+     "type": "wfh",
+     "min_salary": null,
+     "show_salary": 0,
+     "min_experience": null,
+     "max_experience": null,
+     "timing": "full_time",
+     "paid_unpaid": "unpaid",
+     "pay_in": "monthly",
+     "not_disclosed": false
+    },
+    "end_date": "2026-11-12T00:00:00+05:30",
+    "approved_date": "2026-10-29 18:17:53 GMT+0530",
+    "viewsCount": 1,
+    "registerCount": 6,
+    "regnRequirements": {
+     "opportunity_id": 1784138,
+     "start_regn_dt": "2026-10-29T00:00:00+05:30",
+     "end_regn_dt": "2026-11-12T00:00:00+05:30",
+     "show_deadline": 1,
+     "min_team_size": 1,
+     "max_team_size": 1,
+     "work_location_type": "city",
+     "eligibility": "{\"sector\":[\"students\"],\"engineering\":[],\"bSchools\":[],\"arts\":[],\"medicine\":[],\"law\":[],\"others\":[\"all\"],\"experience\":[\"all\"],\"studentPassoutYearsSelected\":[\"all\"],\"fresherPassoutYearsSelected\":[\"all\"],\"schoolFilteredClasses\":[\"all\"],\"minMarks\":{\"high_school_perc\":0,\"high_school_cgpa\":0},\"locations\":[],\"location_type\":\"all\",\"professionalEligibility\":null,\"fresherEligibility\":null}",
+     "reg_status": "STARTED",
+     "remainingDaysArray": {
+      "durations": 13,
+      "text": " days left"
+     },
+     "remain_days": "13 days left",
+     "remaining_time": 1126675
+    }
+   },
+   {
+    "id": 1783788,
+    "public_url": "internships/vlsi-design-internship-orbits-technologies-1783788",
+    "title": "VLSI Design Internship",
+    "organization_id": 2118557,
+    "type": "jobs",
+    "subtype": "internships",
+    "regn_open": 1,
+    "updated_at": "2026-10-29T22:37:56+05:30",
+    "region": "online",
+    "visibility": "public",
+    "short_id": "1NpJMWV",
+    "organisation": {
+     "id": 2118557,
+     "name": "Orbits Technologies",
+     "public_url": "c/orbits-technologies-2118557",
+     "logoUrl": "https://d8it4huxumps7.cloudfront.net/images/partners/new_organisation_image-wk2kaI5U3k1408583358u5VsSkwyzZ.png",
+     "logoUrl2": "https://d8it4huxumps7.cloudfront.net/images/partners/new_organisation_image-wk2kaI5U3k1408583358u5VsSkwyzZ.png",
+     "show_evaluator_login_link": false,
+     "official_email_domains": null,
+     "tier": null
+    },
+    "seo_url": "https://unstop.com/internships/vlsi-design-internship-orbits-technologies-1783788",
+    "status": "LIVE",
+    "tags": [],
+    "isPaid": false,
+    "short_url": "https://unstop.com/o/1NpJMWV",
+    "workfunction": [
+     {
+      "id": 1883,
+      "name": "VLSI Engineer",
+      "description": "",
+      "created_at": "2026-02-06T23:31:46+05:30",
+      "updated_at": "2026-02-06T23:31:46+05:30",
+      "work_function_name": null,
+      "batch_id": 11,
+      "pivot": {
+       "entity_id": 1783788,
+       "subject_id": 1883,
+       "id": 6712353,
+       "ai_generated": true
+      }
+     }
+    ],
+    "assignedTag": {
+     "tag": null
+    },
+    "filters": [
+     {
+      "id": 422,
+      "name": "Engineering Students",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "engineering",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/engineering.svg"
+     },
+     {
+      "id": 424,
+      "name": "Postgraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "postgraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/postgraduate.svg"
+     },
+     {
+      "id": 426,
+      "name": "Undergraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "undergraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/undergraduate.svg"
+     },
+     {
+      "id": 4025,
+      "name": "Arts, Commerce, Sciences & Others",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     }
+    ],
+    "required_skills": [
+     {
+      "id": 27921,
+      "skill": "Electronics Engineering",
+      "skill_name": "Electronics Engineering",
+      "pivot": {
+       "entity_id": 1783788,
+       "subject_id": 27921,
+       "id": 6712348,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 645980,
+      "skill": "Digital Electronics",
+      "skill_name": "Digital Electronics",
+      "pivot": {
+       "entity_id": 1783788,
+       "subject_id": 645980,
+       "id": 6712349,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 643433,
+      "skill": "Circuit Design",
+      "skill_name": "Circuit Design",
+      "pivot": {
+       "entity_id": 1783788,
+       "subject_id": 643433,
+       "id": 6712350,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 647655,
+      "skill": "Verilog",
+      "skill_name": "Verilog",
+      "pivot": {
+       "entity_id": 1783788,
+       "subject_id": 647655,
+       "id": 6712351,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 647480,
+      "skill": "SystemVerilog",
+      "skill_name": "SystemVerilog",
+      "pivot": {
+       "entity_id": 1783788,
+       "subject_id": 647480,
+       "id": 6712352,
+       "ai_generated": true
+      }
+     }
+    ],
+    "locations": [],
+    "jobDetail": {
+     "entity_id": 1783788,
+     "max_salary": null,
+     "currency": "fa-rupee",
+     "locations": [],
+     "type": "hybrid",
+     "min_salary": null,
+     "show_salary": 1,
+     "min_experience": null,
+     "max_experience": null,
+     "timing": "full_time",
+     "paid_unpaid": "unpaid",
+     "pay_in": "monthly",
+     "not_disclosed": false
+    },
+    "end_date": "2026-11-12T00:00:00+05:30",
+    "approved_date": "2026-10-29 15:56:08 GMT+0530",
+    "viewsCount": 1,
+    "registerCount": 28,
+    "regnRequirements": {
+     "opportunity_id": 1783788,
+     "start_regn_dt": "2026-10-29T00:00:00+05:30",
+     "end_regn_dt": "2026-10-31T12:00:00+05:30",
+     "show_deadline": 1,
+     "min_team_size": 1,
+     "max_team_size": 1,
+     "work_location_type": "pan_india",
+     "eligibility": "{\"sector\":[\"students\"],\"engineering\":[\"allCourses\",{\"course\":\"btech\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"mtech\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"integrated\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":5},{\"course\":\"engOthers\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"bca\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"mca\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"mca1\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"mcm\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"phdEng\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":5},{\"course\":\"diploma\",\"type\":\"engineering\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":0}],\"bSchools\":[],\"arts\":[\"allCourses\",{\"course\":\"bsc\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"msc\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"ba\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"ma\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"artsOthers\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"mdes\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"march\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bdes\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"barch\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":5},{\"course\":\"bftech\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"bplan\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"mplan\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"phdArts\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":5},{\"course\":\"mftech\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bfa\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"mfa\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bs\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"ms\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bed\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"med\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"beled\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":4},{\"course\":\"bped\",\"type\":\"arts\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2}],\"medicine\":[],\"law\":[],\"others\":[\"all\"],\"experience\":[\"all\"],\"studentPassoutYearsSelected\":[2027],\"fresherPassoutYearsSelected\":[\"all\"],\"schoolFilteredClasses\":[\"all\"],\"minMarks\":{\"high_school_perc\":0,\"high_school_cgpa\":0},\"locations\":[],\"location_type\":\"all\",\"professionalEligibility\":null,\"fresherEligibility\":null}",
+     "reg_status": "STARTED",
+     "remainingDaysArray": {
+      "durations": "1",
+      "text": "day left"
+     },
+     "remain_days": "1 days left",
+     "remaining_time": 133125
+    }
+   },
+   {
+    "id": 1783827,
+    "public_url": "internships/elite-wealth-management-internship-jm-finance-service-pvt-ltd-1783827",
+    "title": "Elite Wealth Management Internship",
+    "organization_id": 1964766,
+    "type": "jobs",
+    "subtype": "internships",
+    "regn_open": 1,
+    "updated_at": "2026-10-29T21:57:39+05:30",
+    "region": "online",
+    "visibility": "public",
+    "short_id": "zH8Zqo5",
+    "organisation": {
+     "id": 1964766,
+     "name": "JM Finance Service Pvt. Ltd.",
+     "public_url": "c/jm-finance-service-pvt-ltd-1964766",
+     "logoUrl": "",
+     "logoUrl2": "",
+     "show_evaluator_login_link": false,
+     "official_email_domains": null,
+     "tier": null
+    },
+    "seo_url": "https://unstop.com/internships/elite-wealth-management-internship-jm-finance-service-pvt-ltd-1783827",
+    "status": "LIVE",
+    "tags": [],
+    "isPaid": false,
+    "short_url": "https://unstop.com/o/zH8Zqo5",
+    "workfunction": [
+     {
+      "id": 1927,
+      "name": "Investment Management",
+      "description": "",
+      "created_at": "2026-02-06T23:31:46+05:30",
+      "updated_at": "2026-02-06T23:31:46+05:30",
+      "work_function_name": null,
+      "batch_id": 11,
+      "pivot": {
+       "entity_id": 1783827,
+       "subject_id": 1927,
+       "id": 6711900,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 1922,
+      "name": "Finance",
+      "description": "",
+      "created_at": "2026-02-06T23:31:46+05:30",
+      "updated_at": "2026-02-06T23:31:46+05:30",
+      "work_function_name": null,
+      "batch_id": 11,
+      "pivot": {
+       "entity_id": 1783827,
+       "subject_id": 1922,
+       "id": 6711901,
+       "ai_generated": true
+      }
+     }
+    ],
+    "assignedTag": {
+     "tag": null
+    },
+    "filters": [
+     {
+      "id": 424,
+      "name": "Postgraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "postgraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/postgraduate.svg"
+     },
+     {
+      "id": 426,
+      "name": "Undergraduate",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "undergraduate",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/undergraduate.svg"
+     },
+     {
+      "id": 679,
+      "name": "Fresher",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": "fresher",
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/fresher.svg"
+     },
+     {
+      "id": 4022,
+      "name": "Management",
+      "type": "eligible",
+      "subtype": null,
+      "file_name": null,
+      "domain_id": 0,
+      "icon_url": "https://d8it4huxumps7.cloudfront.net/images/icons/color_icons/.svg"
+     }
+    ],
+    "required_skills": [
+     {
+      "id": 644652,
+      "skill": "Portfolio Management",
+      "skill_name": "Portfolio Management",
+      "pivot": {
+       "entity_id": 1783827,
+       "subject_id": 644652,
+       "id": 6711890,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 646159,
+      "skill": "Financial Markets Knowledge",
+      "skill_name": "Financial Markets Knowledge",
+      "pivot": {
+       "entity_id": 1783827,
+       "subject_id": 646159,
+       "id": 6711891,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 645886,
+      "skill": "CRM Software",
+      "skill_name": "CRM Software",
+      "pivot": {
+       "entity_id": 1783827,
+       "subject_id": 645886,
+       "id": 6711892,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 644387,
+      "skill": "Microsoft Excel",
+      "skill_name": "Microsoft Excel",
+      "pivot": {
+       "entity_id": 1783827,
+       "subject_id": 644387,
+       "id": 6711893,
+       "ai_generated": true
+      }
+     },
+     {
+      "id": 647142,
+      "skill": "Reporting and Analysis",
+      "skill_name": "Reporting and Analysis",
+      "pivot": {
+       "entity_id": 1783827,
+       "subject_id": 647142,
+       "id": 6711894,
+       "ai_generated": true
+      }
+     }
+    ],
+    "locations": [
+     {
+      "id": 1882027,
+      "city": "Delhi",
+      "state": "Delhi",
+      "country": "India",
+      "addressable_id": 1783827,
+      "addressable_type": "App\\Model\\Opportunity"
+     }
+    ],
+    "jobDetail": {
+     "entity_id": 1783827,
+     "max_salary": null,
+     "currency": "fa-rupee",
+     "locations": [
+      "Delhi"
+     ],
+     "type": "in_office",
+     "min_salary": null,
+     "show_salary": 1,
+     "min_experience": null,
+     "max_experience": null,
+     "timing": "full_time",
+     "paid_unpaid": "unpaid",
+     "pay_in": "monthly",
+     "not_disclosed": false
+    },
+    "end_date": "2026-11-12T23:59:59+05:30",
+    "approved_date": "2026-10-29 15:36:25 GMT+0530",
+    "viewsCount": 1,
+    "registerCount": 2,
+    "regnRequirements": {
+     "opportunity_id": 1783827,
+     "start_regn_dt": "2026-10-29T00:00:00+05:30",
+     "end_regn_dt": "2026-11-12T23:59:59+05:30",
+     "show_deadline": 1,
+     "min_team_size": 1,
+     "max_team_size": 1,
+     "work_location_type": "city",
+     "eligibility": "{\"sector\":[\"fresher\",\"students\"],\"experience\":[\"all\"],\"fresherEligibility\":{\"bSchools\":[{\"course\":\"bba\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"Finance\"],\"duration\":3,\"qualification\":\"graduation\"},{\"course\":\"mba1\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"Finance\"],\"duration\":1,\"qualification\":\"post graduation\"},{\"course\":\"mba2\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"Finance\"],\"duration\":2,\"qualification\":\"post graduation\"},{\"course\":\"bcom\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3,\"qualification\":\"graduation\"}],\"engineering\":[],\"arts\":[],\"medicine\":[],\"law\":[]},\"fresherPassoutYearsSelected\":[2026],\"studentPassoutYearsSelected\":[\"all\"],\"undefined\":[\"allCourses\"],\"bSchools\":[{\"course\":\"mba1\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":1},{\"course\":\"mba2\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"bba\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"bSchoolOthers\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"bcom\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3},{\"course\":\"pgdm\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":2},{\"course\":\"execMba\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":1},{\"course\":\"ipm\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":5},{\"course\":\"phdManagement\",\"type\":\"bSchools\",\"programme\":[\"all\"],\"passoutYear\":[\"all\"],\"specialization\":[\"all\"],\"duration\":3}]}",
+     "reg_status": "STARTED",
+     "remainingDaysArray": {
+      "durations": 14,
+      "text": " days left"
+     },
+     "remain_days": "14 days left",
+     "remaining_time": 1213002
+    }
+   }
+  ]
+ }
+}
