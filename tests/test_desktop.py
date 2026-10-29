@@ -94,3 +94,37 @@ def test_a_new_tab_pauses_whatever_else_is_playing(monkeypatch):
 def test_the_tab_switcher_script_ships_and_targets_youtube_tabs():
     text = desktop.Path(desktop.__file__).with_name("reuse_tab.ps1").read_text(encoding="utf-8")
     assert "Address and search bar" in text and "YouTube Music" in text and "Audio playing" in text
+
+
+def test_power_shutdown_is_delayed_and_listed_args(monkeypatch):
+    calls = []
+    monkeypatch.setattr(desktop.subprocess, "run", lambda argv, **kw: calls.append(argv) or type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})())
+    out = desktop.power("shutdown")
+    assert calls == [["shutdown", "/s", "/t", "60"]]
+    assert "60 seconds" in out and "cancel shutdown" in out
+    desktop.power("restart")
+    assert calls[-1] == ["shutdown", "/r", "/t", "60"]
+
+
+def test_power_cancel_reports_nothing_scheduled(monkeypatch):
+    monkeypatch.setattr(desktop.subprocess, "run", lambda argv, **kw: type("R", (), {"returncode": 1116, "stdout": "", "stderr": "none"})())
+    assert desktop.power("cancel") == "Nothing was scheduled."
+
+
+def test_power_signout_waits_on_a_timer_that_cancel_stops(monkeypatch):
+    calls = []
+    monkeypatch.setattr(desktop.subprocess, "run", lambda argv, **kw: calls.append(argv) or type("R", (), {"returncode": 1116, "stdout": "", "stderr": ""})())
+    monkeypatch.setattr(desktop, "POWER_DELAY", 3600)
+    assert "Signing out in" in desktop.power("signout")
+    assert calls == []                                   # nothing signs out right away
+    assert desktop.power("cancel") == "Cancelled."
+    desktop._signout_timer.join(2)
+    assert not desktop._signout_timer.is_alive()
+
+
+def test_power_lock_reports_failure(monkeypatch):
+    import ctypes
+    fake = type("W", (), {"user32": type("U", (), {"LockWorkStation": staticmethod(lambda: 0)})()})()
+    monkeypatch.setattr(ctypes, "windll", fake, raising=False)
+    assert desktop.power("lock").startswith("Error")
+    assert desktop.power("bogus").startswith("Error")

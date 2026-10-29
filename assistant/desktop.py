@@ -217,6 +217,59 @@ def open_app(name):
     return f"Error: no installed app called '{name}' was found in the Start menu."
 
 
+# ------------------------------------------------------------------------------------------- power
+POWER_DELAY = 60
+_signout_timer = None
+
+
+def _shutdown(*args):
+    """Run shutdown.exe with a list (no shell); returns (exit code, output)."""
+    r = subprocess.run(["shutdown", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def power(action):
+    """Lock, sleep, shut down, restart, sign out the PC, or cancel a scheduled one. None of it needs admin."""
+    global _signout_timer
+    action = (action or "").strip().lower()
+    if action == "lock":
+        import ctypes
+        if ctypes.windll.user32.LockWorkStation():
+            return "Locked the PC."
+        return "Error: Windows did not lock the PC."
+    if action == "sleep":
+        import ctypes
+        # shortcut: with hibernate turned on Windows may hibernate instead; we don't change that setting
+        if ctypes.windll.powrprof.SetSuspendState(False, True, False):
+            return "Putting the PC to sleep."
+        return "Error: Windows did not put the PC to sleep."
+    if action in ("shutdown", "restart"):
+        # the 60 s delay is the safety net in every channel, so no separate confirmation is needed
+        code, out = _shutdown("/s" if action == "shutdown" else "/r", "/t", str(POWER_DELAY))
+        if code:
+            return f"Error: {out or 'shutdown failed'}"
+        verb = "Shutting down" if action == "shutdown" else "Restarting"
+        return f"{verb} in {POWER_DELAY} seconds. Say or send 'cancel shutdown' to stop it."
+    if action == "signout":
+        # sign-out closes apps without saving, so it waits on a timer that cancel can stop
+        import threading
+        if _signout_timer:
+            _signout_timer.cancel()
+        _signout_timer = threading.Timer(POWER_DELAY, _shutdown, ["/l"])
+        _signout_timer.daemon = True
+        _signout_timer.start()
+        return f"Signing out in {POWER_DELAY} seconds. Say or send 'cancel sign out' to stop it."
+    if action == "cancel":
+        stopped = bool(_signout_timer and _signout_timer.is_alive())
+        if stopped:
+            _signout_timer.cancel()
+        code, out = _shutdown("/a")
+        if code and not stopped:
+            return "Nothing was scheduled."       # shutdown /a exits 1116 when there is nothing to abort
+        return "Cancelled."
+    return "Error: action must be lock, sleep, shutdown, restart, signout or cancel."
+
+
 # ------------------------------------------------------------------------------------------- folders
 KNOWN_FOLDERS = {"documents": "FDD39AD0-238F-46AF-ADB4-6C85480369C7", "downloads": "374DE290-123F-4565-9164-39C4925E467B",
                  "desktop": "B4BFCC3A-DB2C-424C-B029-7FE99A87C641", "pictures": "33E28130-4E1E-4676-835A-98395C3BC3BB",
