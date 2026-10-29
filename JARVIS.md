@@ -152,6 +152,21 @@ they are saved as user environment variables (`OLLAMA_FLASH_ATTENTION=1`, `OLLAM
 22 wins overall because tool results and skill notes are new text that must be read every step. If you see CUDA
 out-of-memory errors, lower the number and run `ollama create forge -f Modelfile`.
 
+## Lock, sleep, shut down
+
+Type or say it: "lock my pc", "put the pc to sleep", "shut down my pc", "restart the pc", "sign out", "cancel shutdown".
+These run at once with no model, from the terminal, by voice, from `/bg` and from the phone. **Shutdown, restart and
+sign out wait 60 seconds**; say or send "cancel shutdown" (or "never mind" by voice) to stop them. "Don't shut down" never
+shuts down, and "lock my pc and shut down" only locks. The model has the same thing as a `power` tool, and the shell refuses
+`shutdown` and friends. Also instant: "what time is it", "battery", "screenshot" (saved in the jarvis folder).
+
+## From your phone (Google Tasks)
+
+Add a task titled `jarvis "lock my pc"` or just `jarvis play believer on my laptop`; quotes are optional. The task's notes
+say "queued as job N" within 20 seconds. Simple commands (lock, play, open, "stop listening", "start listening", "exit")
+run straight away without waiting for the model; anything else becomes a normal background job. A job for a PC action
+where the model used no tool now ends **failed**, not done.
+
 ## Voice (it speaks, it does not listen)
 
 Type `/speak` and jarvis reads each answer aloud. Code blocks are skipped ("the code is on your screen"), links and
@@ -180,6 +195,12 @@ in one breath ("Jarvis, play next song") or after the beep ("Jarvis." ... "volum
   running, pauses the music. Quick commands work even while the model is busy.
 - **Anything else** becomes your next message in the chat, and the answer is read aloud.
 - **Sending mail** is asked back out loud ("send an email to ... saying ... yes or no?").
+
+**Listening on and off:** say "Jarvis, stop listening" (also "go to sleep", "stop the mic", "mute yourself") or type
+`/listen off`: the microphone is released and the background service does **not** take it. `/listen on` or "start listening"
+(from the phone: `jarvis start listening`) starts again; bare `/listen` shows the state. "Jarvis, exit" quits the chat;
+"shut down jarvis" does too, but "shut down my pc" shuts the PC down (after 60 s). The background service obeys "exit" and
+"stop listening" as well.
 
 Starts at login: `jarvis --voice-autostart on` (a hidden script in your Startup folder, no admin; `off` removes it).
 When you open the terminal chat it takes the microphone over from that background service and gives it back when you quit.
