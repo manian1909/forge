@@ -271,6 +271,30 @@ def doc_base(task, results_dir):
     return (results_dir or folder()) / f"{_slug(task['prompt'])}-{tag}"
 
 
+def _hm(seconds):
+    m = round(seconds / 60)
+    return f"{m // 60} h {m % 60} min" if m >= 60 else f"{m} min"
+
+
+def numbers(t):
+    """The figures a status question needs, worked out here so the model only has to quote them."""
+    s = stats_of(t)
+    ago = (time.time() - s["started"]) / 86400
+    c, f, r = s["candidates"], s["filed"], s["candidates"] - s["filed"]
+    mins = s["active_s"] / 60
+    out = [f"started: {time.strftime('%Y-%m-%d %H:%M', time.localtime(s['started']))} ({ago:.1f} days ago); "
+           f"active work time: {_hm(s['active_s'])}",
+           f"rounds: {s['rounds']}, searches: {s['searches']}, pages opened: {s['pages']}",
+           f"candidates checked: {c}, filed: {f}" + (f" ({100 * f / c:.1f}%), rejected: {r} ({100 * r / c:.1f}%)" if c else "")]
+    avg = [f"{mins / s['rounds']:.1f} min per round" if s["rounds"] else "", f"{mins / c:.1f} min per candidate" if c else "",
+           f"{mins / f:.0f} min per filed item" if f else "no item filed yet"]
+    out.append("average: " + ", ".join(x for x in avg if x))
+    top = sorted(s["reasons"].items(), key=lambda kv: -kv[1])[:5]
+    if top:
+        out.append("top rejection reasons: " + ", ".join(f"{k} {v}" for k, v in top))
+    return out
+
+
 def describe(number=None):
     """What /jobs shows, as text for the model (the jarvis_jobs tool)."""
     rows = all_tasks()
@@ -283,7 +307,8 @@ def describe(number=None):
                f"task: {t['prompt']}"]
         if t.get("regular"):
             out.append(f"items filed: {len(t.get('items', []))}" + (f" ({'; '.join(t['items'][-10:])})" if t.get("items") else ""))
-            out.append(f"items rejected: {len(t.get('skipped', []))}")
+            out.append(f"items rejected: {len(t.get('skipped', []))} distinct")
+            out += numbers(t)
         out += [f"{k.replace('_', ' ')}: {t[k]}" for k in ("sheet_file", "result_file", "log_file") if t.get(k)]
         if t.get("answer") and not t.get("regular"):
             out.append(f"answer: {t['answer'][:600]}")

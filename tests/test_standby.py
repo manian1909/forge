@@ -587,3 +587,20 @@ def test_a_repeating_job_counts_its_candidates_and_remembers_a_rejected_name_onc
     assert (s["candidates"], s["filed"], s["rounds"]) == (3, 1, 2)
     assert s["reasons"] == {"figure too low": 1, "repeat of an earlier one": 1}
     assert done["skipped"] == ["Cgi Labs Intern"] and s["active_s"] >= 0
+
+
+def test_describe_prints_the_numbers_and_survives_nothing_filed(tmp_path, monkeypatch):
+    import time
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("loop", regular=True)
+    task["stats"] = {"started": time.time() - 4 * 86400, "active_s": 12120.0, "rounds": 25, "searches": 95, "pages": 33,
+                     "candidates": 71, "filed": 1, "reasons": {"repeat of an earlier one": 34, "wrong answer form": 23}}
+    tasks.save(task)
+    out = tasks.describe(len(tasks.all_tasks()))
+    assert "active work time: 3 h 22 min" in out and "rounds: 25, searches: 95, pages opened: 33" in out
+    assert "candidates checked: 71, filed: 1 (1.4%), rejected: 70 (98.6%)" in out
+    assert "8.1 min per round, 2.8 min per candidate, 202 min per filed item" in out
+    assert "repeat of an earlier one 34, wrong answer form 23" in out
+    task["stats"].update(filed=0, candidates=0, rounds=0)
+    tasks.save(task)
+    assert "no item filed yet" in tasks.describe(len(tasks.all_tasks()))
