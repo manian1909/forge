@@ -560,6 +560,11 @@ class Voice:
         return answer
 
     def service_handler(self, text, heard):
+        mode = voicemodes.parse(text)
+        if mode and mode[0] in ("/exit", "/listen off"):       # the only control phrases that make sense with no chat window
+            self.stop.set()
+            release()
+            return Reply(speak="Goodbye." if mode[0] == "/exit" else "I've stopped listening.", note=mode[0])
         cmd = commands.parse(text)
         if cmd is not None:
             self.duck.up()                  # a volume command must start from the real volume, not a lowered one
@@ -756,8 +761,9 @@ class TerminalBridge:
             self.voice.follow_any = True
 
 
-def start_in_terminal(ui, args):
-    """Start listening inside the terminal chat. Returns a TerminalBridge, or None with a note why not."""
+def start_in_terminal(ui, args, bridge=None):
+    """Start listening inside the terminal chat. Returns a TerminalBridge, or None with a note why not.
+    Pass the old bridge to listen again after /listen off."""
     from rich.markup import escape
     c = ui.console
     try:
@@ -769,7 +775,7 @@ def start_in_terminal(ui, args):
     if not takeover():
         c.print(f"[dim]voice off: another jarvis (pid {running_pid()}) is already listening[/dim]")
         return None
-    bridge = TerminalBridge(ui)
+    bridge = bridge or TerminalBridge(ui)
     log = lambda m: c.print(f"[magenta]voice[/magenta] [dim]{escape(m)}[/dim]")
     try:
         bridge.voice = Voice(ui, mic=args.mic, whisper=args.whisper, log=log, handler=bridge.handler)
@@ -781,12 +787,14 @@ def start_in_terminal(ui, args):
     return bridge
 
 
-def stop_in_terminal(bridge):
-    """Stop listening; if jarvis starts at login, hand the microphone back to the background service."""
+def stop_in_terminal(bridge, hand_back=True):
+    """Stop listening; if jarvis starts at login, hand the microphone back to the background service
+    (not for /listen off: that is a request to stop hearing)."""
     if bridge is None or bridge.voice is None:
         return
     bridge.voice.stop.set()
+    bridge.voice = None
     time.sleep(0.3)
     release()
-    if autostart_enabled():
+    if hand_back and autostart_enabled():
         start_service()

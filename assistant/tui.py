@@ -48,6 +48,7 @@ HELP = """[bold]Commands[/bold]
   [cyan]/context[/cyan]         how full the model's context window is, and what fills it
   [cyan]/compact[/cyan] [focus]  summarise the conversation to free context (happens by itself near the limit)
   [cyan]/usage[/cyan]           tokens used this session, today and in total
+  [cyan]/listen[/cyan] [on|off]  start or stop hearing "Jarvis" (off also frees the microphone from the background service)
   [cyan]/undo[/cyan]            forget the last exchange   [cyan]/retry[/cyan] ask the last request again
   [cyan]/skills[/cyan]          how-to notes (PDF, Excel, Word, slides, charts, APIs) added when a request needs them; [cyan]/skill <name>[/cyan] forces one
   [cyan]/good[/cyan] [cyan]/bad[/cyan]       keep or forget the last task as an example to copy next time; [cyan]/learn on|off[/cyan]
@@ -160,6 +161,7 @@ class Jarvis:
         self.learn = cfg.get("learn", True)   # remember tasks that worked and recall them (/learn off stops it)
         self.remembered = False
         self.last_turn = None
+        self.bridge = self.session = None   # the voice bridge and input line, set by repl()
         self.task_running = False       # a model task is in progress (voice "stop" interrupts it)
         self.speaker = Speaker(cfg.get("voice_engine", "edge"), cfg.get("voice", ""), cfg.get("voice_rate", "+0%"))
         self.speaker.enabled = bool(getattr(args, "speak", False) or cfg.get("speak"))
@@ -680,6 +682,8 @@ class Jarvis:
                 c.print(f"[dim]jarvis will now always open in {rest} mode[/dim]")
             else:
                 c.print(f"[dim]current default: {load_config().get('mode', 'ask')}. Use /default ask or /default auto[/dim]")
+        elif cmd == "/listen":
+            self.listen_command(rest)
         elif cmd == "/speak":
             self.speak_command(rest)
         elif cmd == "/nospeak":
@@ -905,11 +909,32 @@ class Jarvis:
         finally:
             self.speaker.enabled = was
 
+    def listen_command(self, rest):
+        """/listen [on|off]: the microphone for "Jarvis" phrases. Off frees it, and the background service does not take it."""
+        from . import voice
+        c = self.console
+        on = self.bridge is not None and self.bridge.voice is not None
+        if rest == "off":
+            voice.stop_in_terminal(self.bridge, hand_back=False)
+            c.print("[dim]stopped listening. /listen on starts again.[/dim]")
+        elif rest == "on":
+            if on:
+                c.print("[dim]already listening[/dim]")
+                return
+            bridge = voice.start_in_terminal(self, self.args, self.bridge)
+            if bridge is not None:
+                bridge.session = self.session
+                self.bridge = bridge
+                c.print("[dim]listening again: say Jarvis, then what you want[/dim]")
+        else:
+            c.print(f"[dim]listening is {'on' if on else 'off'}. /listen on or /listen off[/dim]")
+
     def repl(self, first_prompt="", session=None, bridge=None):
         from prompt_toolkit.patch_stdout import patch_stdout
         from .voice import WAKE_PROMPT
         if session is None:
             session = self.make_session()
+        self.bridge, self.session = bridge, session      # /listen on and off swap the voice thread under the same bridge
         if bridge is not None:
             bridge.session = session
         pending = first_prompt
@@ -920,7 +945,7 @@ class Jarvis:
             pass
         with guard:
             while True:
-                item = bridge.take() if bridge else None    # something you said, waiting for its turn
+                item = self.bridge.take() if self.bridge else None    # something you said, waiting for its turn
                 if item is None:
                     try:
                         line = pending or session.prompt()
@@ -951,8 +976,8 @@ class Jarvis:
                         self.run_task(line)
                     finally:
                         self.speaker.enabled = was
-                    if bridge:
-                        bridge.after_task()
+                    if self.bridge:
+                        self.bridge.after_task()
                 elif line.startswith("/"):
                     if not self.command(line):
                         break
@@ -1168,9 +1193,9 @@ def main(argv=None):
     try:
         ui.repl(first_prompt=task, bridge=bridge)
     finally:
-        if bridge is not None:
+        if ui.bridge is not None:
             from . import voice
-            voice.stop_in_terminal(bridge)
+            voice.stop_in_terminal(ui.bridge)
 
 
 class _Null:

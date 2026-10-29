@@ -16,6 +16,14 @@ def _t(text):
     return re.sub(r"\b(the|a|my|to|mode|me|on)\b", " ", t).strip() if False else t
 
 
+LISTEN_OFF = "I've stopped listening. Type /listen on, or send jarvis \"start listening\" from your phone."
+# the name is stripped from the ends by normalise(), so these need the raw words
+RAW = [
+    (re.compile(r"\b(?:shut ?down|close|exit|quit)[ ,]+jarvis\W*$", re.I), "/exit", "Goodbye."),
+    (re.compile(r"^\W*(?:go to )?sleep,?\s+jarvis\W*$", re.I), "/listen off", LISTEN_OFF),
+]
+
+
 # (pattern on the normalised sentence, slash command or a function(match) -> command, spoken confirmation)
 RULES = [
     (r"^(?:" + ENTER + r" )?(?:auto|autonomous|automatic|full auto)(?: mode)?(?: on)?$|^(?:" + ENTER + r" )?auto mode$", "/mode auto", "Auto mode. I will run things without asking."),
@@ -44,7 +52,10 @@ RULES = [
     (r"^(?:learning|learn) off$|^(?:stop|turn off) learning$", "/learn off", "Learning off."),
     (r"^(?:mark|that was|that s|rate) (?:that |it )?(?:as )?(?:a )?good(?: example| job)?$|^good job$", "/good", "Saved as a good example."),
     (r"^(?:mark|that was|that s|rate) (?:that |it )?(?:as )?(?:a )?(?:bad|wrong)(?: example)?$|^forget that example$", "/bad", "Forgotten."),
-    (r"^(?:exit|quit|close|shut down|shutdown|goodbye|good bye|bye|bye bye|go to sleep)(?: jarvis| the terminal| the chat)?$|^(?:exit|quit) jarvis$", "/exit", "Goodbye."),
+    (r"^(?:exit|quit|close|goodbye|good bye|bye|bye bye)(?: jarvis| the terminal| the chat| yourself| the app)?$|^(?:exit|quit) (?:jarvis|the app)$|^turn yourself off$", "/exit", "Goodbye."),
+    # "shut down" alone is no longer here: it may mean the PC (see commands.power_intent), and the model has the power tool
+    (r"^(?:stop|quit) (?:listening|hearing)(?: to me)?$|^(?:don t|do not) (?:listen|hear)(?: to me)?$|^mute yourself$|^go to sleep$|^stop the (?:mic|microphone)$|^(?:turn|switch) (?:off )?(?:the )?(?:mic|microphone)(?: off)?$", "/listen off", LISTEN_OFF),
+    (r"^start (?:listening|hearing)(?: to me)?$|^(?:turn|switch) on (?:the )?(?:mic|microphone)$", "/listen on", "Listening again."),
 ]
 BG = re.compile(r"^(?:(?:run|do|handle|work on) )?(?:this |that |it )?in the background[, ]*(.+)$|^(?:in the )?background[, :]+(.+)$|^(?!what|who|where|why|how|is|are|can|does|do you)(?:run |do |handle |work on )?(\w+(?: \w+){2,}?),? in the background$")
 STOP = re.compile(r"^(?:stop|cancel|abort|never ?mind|stop that|stop it|cancel that|stop the task|stop working|enough)$")
@@ -55,6 +66,9 @@ def parse(text):
     t = normalise(text)
     if not t:
         return None
+    for pattern, command, say in RAW:
+        if pattern.search(text):
+            return command, say
     m = BG.match(t)
     if m:
         task = next(g for g in m.groups() if g)

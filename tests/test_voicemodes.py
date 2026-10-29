@@ -77,3 +77,53 @@ def test_poke_is_harmless_when_nothing_is_waiting_for_input():
     bridge.session = object()
     bridge.poke()
     assert threading.active_count() >= 1
+
+
+@pytest.mark.parametrize("text,command", [
+    ("Jarvis, exit.", "/exit"), ("jarvis exit", "/exit"), ("shut down jarvis", "/exit"), ("Shut down, Jarvis.", "/exit"),
+    ("close yourself", "/exit"), ("turn yourself off", "/exit"), ("exit the app", "/exit"), ("close jarvis", "/exit"),
+    ("stop listening", "/listen off"), ("stop hearing", "/listen off"), ("don't listen", "/listen off"),
+    ("mute yourself", "/listen off"), ("go to sleep", "/listen off"), ("sleep jarvis", "/listen off"),
+    ("stop the mic", "/listen off"), ("start listening", "/listen on"),
+])
+def test_exit_and_listening_phrases(text, command):
+    assert voicemodes.parse(text)[0] == command
+
+
+@pytest.mark.parametrize("text", ["shut down my pc", "shut down", "shutdown the laptop", "turn off the computer"])
+def test_shut_down_is_not_exit(text):
+    got = voicemodes.parse(text)
+    assert got is None or got[0] != "/exit"
+
+
+def test_shut_down_my_pc_reaches_the_power_command(monkeypatch):
+    ran = []
+    monkeypatch.setattr(commands, "run", lambda c, toolbox=None: ran.append(c) or "Shutting down in 60 seconds.")
+    bridge = voice.TerminalBridge(Ui())
+    bridge.handler("shut down my pc", voice.Heard("x", True))
+    assert ran == [{"action": "power", "what": "shutdown"}] and bridge.take() is None
+
+
+def test_background_service_obeys_exit_and_listen_off(monkeypatch):
+    released = []
+    monkeypatch.setattr(voice, "release", lambda: released.append(1))
+    v = voice.Voice.__new__(voice.Voice)            # no microphone or models needed for the handler
+    v.stop = threading.Event()
+    for phrase in ("stop listening", "Jarvis exit"):
+        v.stop.clear()
+        reply = v.service_handler(phrase, voice.Heard("x", True))
+        assert v.stop.is_set() and reply.speak
+    assert released == [1, 1]
+
+
+def test_stop_in_terminal_hands_the_mic_back_only_when_asked(monkeypatch):
+    started = []
+    monkeypatch.setattr(voice, "release", lambda: None)
+    monkeypatch.setattr(voice, "autostart_enabled", lambda: True)
+    monkeypatch.setattr(voice, "start_service", lambda *a: started.append(1))
+    for hand_back in (False, True):
+        bridge = voice.TerminalBridge(Ui())
+        bridge.voice = type("V", (), {"stop": threading.Event()})()
+        voice.stop_in_terminal(bridge, hand_back=hand_back)
+        assert bridge.voice is None
+    assert started == [1]

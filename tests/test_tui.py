@@ -180,3 +180,17 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             fn()
             print("ok", name)
+
+
+def test_listen_command_stops_without_handing_the_mic_to_the_service(monkeypatch):
+    from assistant import voice
+    ui, console, _ = make_ui(None)
+    calls = []
+    monkeypatch.setattr(voice, "stop_in_terminal", lambda bridge, hand_back=True: calls.append(hand_back))
+    ui.bridge = voice.TerminalBridge(ui)
+    ui.bridge.voice = object()
+    ui.command("/listen off")
+    assert calls == [False]
+    ui.bridge.voice = None
+    ui.command("/listen")
+    assert "listening is off" in text_of(console)
