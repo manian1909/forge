@@ -85,11 +85,40 @@ def _vol_delta(rest):
     return n if n else STEP
 
 
+DEVICE = r"(?:pc|laptop|computer|system)"
+THE = r"(?:(?:my|the|this) )?"
+NEGATED = re.compile(r"\b(?:don t|do not|dont|never|not)(?: \w+){0,3} $")
+ON_DEVICE = re.compile(rf"\s+(?:on|in|from) {THE}(?:laptop|pc|computer|system)$")     # "play X on my laptop": the laptop is not the song
+# the risky ones come after lock, which is reversible and wins when both are asked for
+POWER = [
+    ("shutdown", rf"\b(?:(?:shut|turn|power|switch) (?:down|off) {THE}{DEVICE}|shutdown {THE}{DEVICE})\b"),
+    ("restart", rf"\b(?:(?:restart|reboot) {THE}{DEVICE}|reboot)\b"),      # a bare "restart" means the song
+    ("sleep", rf"\b(?:(?:put|send) {THE}{DEVICE} (?:to )?sleep|sleep {THE}{DEVICE}|hibernate)\b"),   # "go to sleep" is for jarvis
+    ("signout", r"\b(?:sign|log) (?:out|off)\b(?! of)"),
+]
+LOCK = (rf"\block {THE}(?:{DEVICE}|screen)\b(?! (?:settings|saver|timeout|wallpaper))|^lock(?: it)?$"
+        r"|\b(?:win|windows)(?: key)?(?: and| plus)? l\b")
+
+
+def power_intent(t):
+    """'lock my pc' -> 'lock', 'cancel the shutdown' -> 'cancel'; None when t asks for no power action."""
+    if re.search(r"\b(?:cancel|abort|stop) (?:the |that |my )?(?:shut ?down|restart|reboot|sign ?out|log ?out)\b", t):
+        return "cancel"      # "don't shut down" is not here: next to "lock my pc" it means leave the PC on
+    if re.search(LOCK, t):
+        return "lock"
+    for what, pattern in POWER:
+        m = re.search(pattern, t)
+        if m and not NEGATED.search(t[:m.start()]):
+            return what
+    return None
+
+
 def parse(text):
     """Return a command dict, or None when this is not a simple command (hand it to the model).
 
     {"action": "next"} · {"action": "volume_set", "value": 60} · {"action": "volume_up", "value": 10}
     {"action": "play", "query": "...", "service": "youtube_music"} · {"action": "open_app", "name": "outlook"}
+    {"action": "power", "what": "lock"}
     """
     t = normalise(text)
     if not t:
@@ -99,6 +128,10 @@ def parse(text):
             return {"action": action}
 
     is_play = bool(re.match(r"(play|put on|start playing|listen to)\s+\S", t))
+    what = None if is_play else power_intent(t)       # "play lock me up" is a song
+    if what:
+        return {"action": "power", "what": what}
+    t = ON_DEVICE.sub("", t)
     if not is_play and re.search(r"\bvolume\b|\b(louder|quieter|softer)\b", t) or re.match(r"^(?:turn|bring|take|pump|crank) (?:it |that )?(?:up|down)\b", t):
         # an exact level: "volume 60", "set volume to sixty percent", "volume to max", "60 percent volume"
         m = (re.search(rf"\bvolume (?:to |at |on |level )?(?:to )?{NUM}(?: percent)?$", t)
@@ -122,7 +155,7 @@ def parse(text):
         for name, svc in sorted(SERVICES.items(), key=lambda kv: -len(kv[0])):
             tail = re.search(rf"\s+(?:on|in|using|from|via)\s+(?:the\s+)?{name}$", query)
             if tail:
-                query, service = query[:tail.start()], svc
+                query, service = ON_DEVICE.sub("", query[:tail.start()]), svc
                 break
         query = re.sub(r"^(?:the |me |a |some )?(?:song|track|music|tune)s? ", "", query).strip()
         query = re.sub(r"\s+(?:song|music)$", "", query).strip() if len(query.split()) > 2 else query
@@ -166,6 +199,9 @@ def run(cmd, toolbox=None):
     if action == "play":
         from . import desktop
         return desktop.play_music(cmd["query"], cmd.get("service", "youtube_music"))
+    if action == "power":
+        from . import desktop
+        return desktop.power(cmd["what"])
     if action == "open_app":
         from . import desktop
         return desktop.open_app(cmd["name"])

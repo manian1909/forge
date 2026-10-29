@@ -79,3 +79,41 @@ def test_run_calls_media_and_desktop(monkeypatch):
     from assistant import desktop
     monkeypatch.setattr(desktop, "play_music", lambda q, s: f"playing {q} on {s}")
     assert commands.run({"action": "play", "query": "x", "service": "youtube"}) == "playing x on youtube"
+
+
+@pytest.mark.parametrize("text,what", [
+    ("lock my pc", "lock"), ("lock", "lock"), ("Lock the screen.", "lock"), ("lock it", "lock"),
+    ("press windows and l", "lock"), ("win l", "lock"),
+    ("lock my pc, press windows and l , don't shut down", "lock"),
+    ("lock the laptop and shut down the pc", "lock"),
+    ("shut down my pc", "shutdown"), ("turn off the laptop", "shutdown"), ("shutdown the pc", "shutdown"),
+    ("power off the computer", "shutdown"),
+    ("restart my pc", "restart"), ("reboot", "restart"), ("restart the computer", "restart"),
+    ("put my pc to sleep", "sleep"), ("sleep the laptop", "sleep"), ("hibernate", "sleep"),
+    ("sign out", "signout"), ("log off", "signout"),
+    ("cancel shutdown", "cancel"), ("cancel the restart", "cancel"), ("abort the shutdown", "cancel"),
+    ("Jarvis, cancel shutdown please", "cancel"),
+])
+def test_power_phrases(text, what):
+    assert parse(text) == {"action": "power", "what": what}
+
+
+@pytest.mark.parametrize("text", [
+    "don't shut down", "do not shut down my pc", "never restart the pc", "restart the song", "restart", "go to sleep",
+    "shut down", "shut down jarvis", "log out of youtube", "open lock screen settings", "play lock me up",
+])
+def test_not_power_phrases(text):
+    cmd = parse(text)
+    assert cmd is None or cmd["action"] != "power"
+
+
+def test_run_power_calls_desktop(monkeypatch):
+    from assistant import desktop
+    monkeypatch.setattr(desktop, "power", lambda what: f"did {what}")     # never lock or shut down the real PC
+    assert commands.run({"action": "power", "what": "lock"}) == "did lock"
+
+
+def test_on_my_laptop_is_not_part_of_the_song_or_app():
+    assert parse("play believer on my laptop")["query"] == "believer"
+    assert parse("play believer on youtube music on my pc") == {"action": "play", "query": "believer", "service": "youtube_music"}
+    assert parse("open chrome on the laptop") == {"action": "open_app", "name": "chrome"}
