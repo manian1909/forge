@@ -616,7 +616,7 @@ class Voice:
         fast_text = " ".join(s["text"].strip() for s in segs).strip()
         addressed = woke or is_wake(fast_text)
         if not addressed and not following:
-            self.log(f"  (not for me: {fast_text!r})") if fast_text else None
+            self.chatter(f"(not for me: {fast_text!r})") if fast_text else None
             return
         rest = (strip_wake(fast_text) if is_wake(fast_text) else fast_text).strip()
         if addressed and not rest:
@@ -625,7 +625,7 @@ class Voice:
         if fast_heard.ok and commands.parse(rest) is not None:
             return self.dispatch(rest, fast_heard)               # a known command, heard well: no need for the slower model
         if not addressed and not self.follow_any:
-            self.log(f"  (ignored, no Jarvis: {fast_text!r})")      # chatter in the room right after a command
+            self.chatter(f"(ignored, no Jarvis: {fast_text!r})")      # chatter in the room right after a command
             return
         heard = self.stt.transcribe(audio)
         if not heard.ok:
@@ -637,6 +637,14 @@ class Voice:
         if not text:
             return self.prompt_mode() if addressed else None
         self.dispatch(text, heard)
+
+    def chatter(self, line):
+        """Speech that was not meant for Jarvis (music, a video, the room) goes to a file, not into the chat."""
+        try:
+            with open(forge_home() / "voice-chatter.log", "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%H:%M:%S')} {line}\n")
+        except OSError:
+            pass
 
     # ----- the loop
     def run(self):
@@ -670,7 +678,7 @@ class Voice:
                     if is_wake(text):
                         self.woke = True
                     else:
-                        self.log(f"  (not for me: {text.strip()!r})") if text.strip() else None
+                        self.chatter(f"(not for me: {text.strip()!r})") if text.strip() else None
                         self.woke = False
                         self.det.skip()
                 elif event == "ended":

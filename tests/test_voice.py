@@ -174,3 +174,10 @@ def test_detector_skips_the_rest_of_something_that_is_not_for_us():
     assert detect(det, chunks(2000, 30)) == []                 # still talking: nothing new starts
     detect(det, chunks(10, 20))
     assert "started" in detect(det, chunks(2000, 6))           # after it went quiet, listening again
+
+
+def test_speech_not_meant_for_jarvis_goes_to_a_file_not_the_chat(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    shown = []
+    voice.Voice.chatter(type("V", (), {"log": shown.append})(), "(not for me: 'la la')")
+    assert shown == [] and "not for me: 'la la'" in (tmp_path / "voice-chatter.log").read_text(encoding="utf-8")
