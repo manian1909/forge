@@ -214,12 +214,19 @@ def open_app(name):
     if lnk:
         os.startfile(str(lnk))
         return f"Started {lnk.stem}."
-    return f"Error: no installed app called '{name}' was found in the Start menu."
+    near = difflib.get_close_matches(name, list(apps), n=3, cutoff=0.4) or difflib.get_close_matches(low, [a.lower() for a in apps], n=3, cutoff=0.4)
+    return f"Error: no installed app called '{name}' was found in the Start menu." + (f" Closest: {', '.join(near)}." if near else "")
 
 
 # ------------------------------------------------------------------------------------------- power
 POWER_DELAY = 60
 _signout_timer = None
+_scheduled_at = 0.0       # when a shutdown, restart or sign out was last scheduled
+
+
+def power_pending():
+    """True within the delay after a shutdown, restart or sign out was scheduled ("cancel that" then means cancel it)."""
+    return time.time() - _scheduled_at < POWER_DELAY
 
 
 def _shutdown(*args):
@@ -230,7 +237,7 @@ def _shutdown(*args):
 
 def power(action):
     """Lock, sleep, shut down, restart, sign out the PC, or cancel a scheduled one. None of it needs admin."""
-    global _signout_timer
+    global _signout_timer, _scheduled_at
     action = (action or "").strip().lower()
     if action == "lock":
         import ctypes
@@ -248,6 +255,7 @@ def power(action):
         code, out = _shutdown("/s" if action == "shutdown" else "/r", "/t", str(POWER_DELAY))
         if code:
             return f"Error: {out or 'shutdown failed'}"
+        _scheduled_at = time.time()
         verb = "Shutting down" if action == "shutdown" else "Restarting"
         return f"{verb} in {POWER_DELAY} seconds. Say or send 'cancel shutdown' to stop it."
     if action == "signout":
@@ -258,16 +266,44 @@ def power(action):
         _signout_timer = threading.Timer(POWER_DELAY, _shutdown, ["/l"])
         _signout_timer.daemon = True
         _signout_timer.start()
+        _scheduled_at = time.time()
         return f"Signing out in {POWER_DELAY} seconds. Say or send 'cancel sign out' to stop it."
     if action == "cancel":
         stopped = bool(_signout_timer and _signout_timer.is_alive())
         if stopped:
             _signout_timer.cancel()
+        _scheduled_at = 0.0
         code, out = _shutdown("/a")
         if code and not stopped:
             return "Nothing was scheduled."       # shutdown /a exits 1116 when there is nothing to abort
         return "Cancelled."
     return "Error: action must be lock, sleep, shutdown, restart, signout or cancel."
+
+
+# ------------------------------------------------------------------------------------------- small facts
+def clock():
+    return time.strftime("It's %I:%M %p on %A, %d %B.")
+
+
+def battery():
+    try:
+        import psutil
+        b = psutil.sensors_battery()
+    except Exception:  # noqa: BLE001 - psutil missing or no battery API
+        return "Could not read the battery."
+    if b is None:
+        return "This PC has no battery."
+    return f"Battery is at {b.percent:.0f}%, {'charging' if b.power_plugged else 'on battery'}."
+
+
+def screenshot(folder):
+    """Save the whole screen as a PNG in ``folder`` (the jarvis folder)."""
+    from PIL import ImageGrab
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / time.strftime("screenshot-%Y%m%d-%H%M%S.png")
+    ImageGrab.grab(all_screens=True).save(path)
+    return f"Saved a screenshot to {path}."
 
 
 # ------------------------------------------------------------------------------------------- folders

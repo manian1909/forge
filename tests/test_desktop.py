@@ -134,3 +134,24 @@ def test_power_phrases_pull_in_the_desktop_skill():
     loaded = skills.load_skills()
     for text in ("lock my pc", "please shut down the laptop", "restart the computer", "put the pc to sleep", "sign out", "reboot"):
         assert "desktop" in [s.name for s in skills.match(text, loaded)], text
+
+
+def test_open_app_miss_lists_the_closest_names(monkeypatch):
+    monkeypatch.setattr(desktop, "start_apps", lambda: {"Microsoft Outlook": "id1", "Microsoft Excel": "id2", "Spotify": "id3"})
+    monkeypatch.setattr(desktop, "_start_menu_match", lambda name: None)
+    out = desktop.open_app("Outlok")
+    assert out.startswith("Error") and "Closest: Microsoft Outlook" in out
+
+
+def test_battery_and_clock_read_back():
+    assert desktop.clock().startswith("It's ")
+    assert desktop.battery().startswith(("Battery is at", "This PC has no battery", "Could not"))
+
+
+def test_never_mind_cancels_a_shutdown_scheduled_a_moment_ago(monkeypatch):
+    from assistant import voice
+    monkeypatch.setattr(desktop.subprocess, "run", lambda argv, **kw: type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})())
+    desktop.power("shutdown")
+    assert desktop.power_pending()
+    reply = voice.TerminalBridge(type("U", (), {"task_running": False})()).handler("never mind", voice.Heard("x", True))
+    assert reply.speak == "Cancelled." and not desktop.power_pending()

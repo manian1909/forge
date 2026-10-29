@@ -117,3 +117,21 @@ def test_on_my_laptop_is_not_part_of_the_song_or_app():
     assert parse("play believer on my laptop")["query"] == "believer"
     assert parse("play believer on youtube music on my pc") == {"action": "play", "query": "believer", "service": "youtube_music"}
     assert parse("open chrome on the laptop") == {"action": "open_app", "name": "chrome"}
+
+
+@pytest.mark.parametrize("text,action", [
+    ("what time is it", "time"), ("what's the time", "time"), ("battery", "battery"), ("how much battery is left", "battery"),
+    ("take a screenshot", "screenshot"), ("screenshot", "screenshot"),
+])
+def test_small_fact_commands(text, action):
+    assert parse(text) == {"action": action}
+
+
+def test_run_small_facts(monkeypatch, tmp_path):
+    from assistant import desktop, tui
+    monkeypatch.setattr(desktop, "screenshot", lambda folder: f"shot in {folder}")      # no real screen grab
+    monkeypatch.setattr(tui, "default_folder", lambda: tmp_path)
+    assert commands.run({"action": "screenshot"}) == f"shot in {tmp_path}"
+    assert commands.run({"action": "time"}).startswith("It's ")
+    monkeypatch.setattr(desktop, "battery", lambda: "Battery is at 80%, charging.")
+    assert commands.run({"action": "battery"}) == "Battery is at 80%, charging."

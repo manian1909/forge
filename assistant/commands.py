@@ -72,6 +72,9 @@ PATTERNS = [
     ("restart", rf"^(?:play |start )?(?:this |the |that |it )?(?:{SONG} )?(?:again|from the start|from the beginning|from start)$"),
     ("pause", rf"^(?:pause|stop|hold|hold on)(?: the| this| that)?(?: {SONG}| playing| playback| it)?$"),
     ("resume", rf"^(?:resume|continue|unpause|play|start|go on|carry on)(?: the| this| that)?(?: {SONG}| playing| playback| it)?$"),
+    ("time", r"^(?:what(?: is| s)? )?(?:the )?(?:current )?time(?: is it)?$|^what time is it$|^tell me the time$"),
+    ("battery", r"^(?:what(?: is| s)? )?(?:the |my )?battery(?: level| status| percentage| percent| left)?$|^how much battery(?: is)?(?: left)?(?: do i have)?$"),
+    ("screenshot", r"^(?:take |capture |grab )?(?:a )?(?:screenshot|screen shot|screen capture)(?: of my screen)?$"),
 ]
 
 
@@ -199,6 +202,12 @@ def run(cmd, toolbox=None):
     if action == "play":
         from . import desktop
         return desktop.play_music(cmd["query"], cmd.get("service", "youtube_music"))
+    if action in ("time", "battery", "screenshot"):
+        from . import desktop
+        if action == "screenshot":
+            from .tui import default_folder
+            return desktop.screenshot(default_folder())
+        return desktop.clock() if action == "time" else desktop.battery()
     if action == "power":
         from . import desktop
         return desktop.power(cmd["what"])

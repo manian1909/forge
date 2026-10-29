@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import commands, media, tasks, voicemodes
+from . import commands, desktop, media, tasks, voicemodes
 from .session import forge_home
 
 RATE = 16000
@@ -723,6 +723,8 @@ class TerminalBridge:
 
     def handler(self, text, heard):                      # runs on the voice thread
         ui = self.ui
+        if voicemodes.is_stop(text) and desktop.power_pending():
+            return Reply(speak=desktop.power("cancel"))       # "never mind" right after "shut down my pc" stops the shutdown
         if voicemodes.is_stop(text) and getattr(ui, "task_running", False):
             _thread.interrupt_main()                     # same as Ctrl+C: the running task stops
             return Reply(chime=True, note="stopping the task")
