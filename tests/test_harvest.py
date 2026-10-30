@@ -65,6 +65,7 @@ def test_batch_years(text, want):
 def test_engineering_and_open():
     assert harvest.is_engineering("Software Engineer Intern", "") and harvest.is_engineering("Intern", "B.Tech students only")
     assert not harvest.is_engineering("UX Design Intern", "portfolio, Figma, user research")
+    assert harvest.is_engineering("UX Design Intern", "Currently enrolled in a B.Des, M.Des, B.Tech or M.Tech degree")   # owner: eligibility is enough
     assert not harvest.is_engineering("Non Voice Data Entry Specialist", "typing speed")
     assert harvest.still_open("2026-10-29T00:00:00Z", TODAY) and not harvest.still_open("2026-10-28", TODAY)
     assert harvest.still_open(None, TODAY)
@@ -80,3 +81,9 @@ def test_rule_problem_orders_checks():
     assert "says 2026" in harvest.rule_problem({**ok, "_years": {"2026"}}, s, TODAY)
     assert "passed" in harvest.rule_problem({**ok, "_deadline": "2026-01-01"}, s, TODAY)
     assert "not an engineering" in harvest.rule_problem({**ok, "_title": "UX Design Intern"}, s, TODAY)
+
+
+def test_existing_checks_now_read_lakh_and_trailing_unit_ranges():
+    from assistant import tasks
+    assert tasks.parse_amount("₹1L–1.5L a month") == 100000 and tasks.parse_amount("₹6–9 LPA") == 600000
+    assert tasks.parse_amount("₹50K a month") == 50000 and tasks.parse_amount("₹ 8,000 - 15,000 /month") == 8000

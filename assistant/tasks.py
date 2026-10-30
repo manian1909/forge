@@ -479,9 +479,18 @@ YEAR_RE = re.compile(r"\b(?:19|20)\d\d\b")
 ELIGIBLE_RE = re.compile(r"eligib|batch|graduat|passing|year of", re.I)
 
 
+LAKH_RE = re.compile(r"(\d)\s*L\b")                                                       # '1L' -> '1 lakh'
+RANGE_RE = re.compile(r"(\d[\d,.]*)\s*(?:-|–|—|to)\s*(\d[\d,.]*)\s*(k|lakhs?|lacs?|lpa)\b", re.I)   # '6-8 LPA': the unit is on the 2nd number
+
+
+def money_text(text):
+    """A text with '1L' and '6-8 LPA' spelled so AMOUNT_RE reads them: '1 lakh', '6 LPA - 8 LPA'."""
+    return RANGE_RE.sub(lambda m: f"{m.group(1)} {m.group(3)} - {m.group(2)} {m.group(3)}", LAKH_RE.sub(r"\1 lakh", text or ""))
+
+
 def parse_amount(text):
     """The first amount in a text as a number ('₹50,000/month' 50000, '1.25 Lakhs' 125000); a range gives its lower end."""
-    m = AMOUNT_RE.search(text or "")
+    m = AMOUNT_RE.search(money_text(text))
     return float(m.group(1).replace(",", "")) * UNIT.get((m.group(2) or "").lower(), 1) if m else None
 
 
@@ -555,7 +564,7 @@ def link_problem(task, row, money, years):
     if money:
         stated = parse_amount(row[money])
         on_page = {float(m.group(1).replace(",", "")) * UNIT.get((m.group(2) or "").lower(), 1)
-                   for m in AMOUNT_RE.finditer(page) if m.group(1).strip(",")}
+                   for m in AMOUNT_RE.finditer(money_text(page)) if m.group(1).strip(",")}
         if not any(abs(v - stated) <= stated * 0.01 for v in on_page):
             return f"its link does not show the {money.lower()} {row[money][:30]!r}; the figure must come from the posting itself"
     if years and not any(y in page for y in years):

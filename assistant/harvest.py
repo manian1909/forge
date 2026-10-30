@@ -10,8 +10,6 @@ from dataclasses import dataclass, field
 
 from . import tasks
 
-LAKH_RE = re.compile(r"(\d)\s*L\b")                                                     # '1L' -> '1 lakh'
-RANGE_RE = re.compile(r"(\d[\d,.]*)\s*(?:-|–|—|to)\s*(\d[\d,.]*)\s*(k|lakhs?|lacs?|lpa)\b", re.I)  # '6-8 LPA': the unit is on the 2nd number
 WORD_RE = r"[\s,]*(?:and|&)?[\s,]*"
 YEARS = r"((?:20\d\d(?:" + WORD_RE + r")?)+)"
 BATCH_RES = [re.compile(p, re.I) for p in (
@@ -64,8 +62,7 @@ def applies(prompt):
 def monthly_inr(text):
     """Pay in a text as rupees per month, or None when it holds no figure. '1L' 100000, '₹1,00,000' 100000, '6-8 LPA' 50000
     (a range counts at its LOWER end, as tasks.parse_amount does), '₹ 8,000 - 15,000 /month' 8000."""
-    text = RANGE_RE.sub(lambda m: f"{m.group(1)} {m.group(3)} - {m.group(2)} {m.group(3)}", text or "")
-    text = LAKH_RE.sub(r"\1 lakh", text)
+    text = tasks.money_text(text)
     amount = tasks.parse_amount(text)
     if amount is None:
         return None
