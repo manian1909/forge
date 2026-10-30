@@ -17,7 +17,7 @@ from urllib.parse import urljoin, urlparse
 
 from . import tasks
 from .session import forge_home
-from .tools import BROWSER_HEADERS, html_to_text, norm_url
+from .tools import BROWSER_HEADERS, html_to_text, norm_url, render_with_browser
 
 CACHE_TTL = 6 * 3600     # seconds a fetched page is reused
 PER_DOMAIN = 2           # parallel requests to one website
@@ -560,6 +560,30 @@ def tier2(ctx):
             yield c
 
 
+# ---------------------------------------------------------------- tier 3: pages only a browser can read
+MAX_RENDER, MAX_EXTRACT_JS, MIN_RENDER_S = 5, 2, 40
+
+
+def tier3(ctx):
+    """Pages tier 2 found empty (drawn by JavaScript) are rendered in headless Chromium, one at a time, then go through the
+    same cheap look and the same form-filler (at most MAX_EXTRACT_JS model calls). Skipped when too little time is left."""
+    asked = 0
+    for url in [u for u in ctx.js_pages if norm_url(u) not in ctx.seen][:MAX_RENDER]:
+        if ctx.left() < MIN_RENDER_S:
+            ctx.note("tier 3: not enough time left to render pages")
+            return
+        text = ctx.render(url)
+        tasks.stats_of(ctx.task)["pages"] += 1
+        if not text:
+            ctx.note(f"tier 3: {url} would not render")
+        elif looks_promising(text, ctx.spec) and ctx.ask and asked < MAX_EXTRACT_JS:
+            asked += 1
+            ctx.note(f"tier 3: asking the model about {url}")
+            c = extract_candidate(text, url, ctx.spec, ctx.ask, "rendered")
+            if c:
+                yield c
+
+
 # ---------------------------------------------------------------- a round
 MAX_NEAR, SHOW_NEAR = 30, 5          # near-misses kept in the task / shown in the report
 RETRY_LATER = "did not open"         # a link that failed to open is not a verdict on the posting
@@ -577,6 +601,7 @@ class Ctx:
     task: dict = None
     search: object = None
     ask: object = None
+    render: object = None
     today: object = None
     js_pages: list = field(default_factory=list)
 
@@ -611,7 +636,7 @@ def tier1(ctx):
             yield c
 
 
-STAGES = [tier1, tier2]
+STAGES = [tier1, tier2, tier3]
 
 
 def closeness(c, spec):
@@ -644,7 +669,7 @@ def report_near_misses(task, results_dir, log, seconds):
 
 
 def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=time.monotonic, today=None,
-              between=lambda: None, check=None, stages=None, search=None, ask=None):
+              between=lambda: None, check=None, stages=None, search=None, ask=None, render=None):
     """One round of a repeating posting hunt: read the sources, judge every new candidate by the rules, file the first that
     passes (one per round, as the agent path does) or report the closest misses when the budget runs out. ``between`` is
     called before each candidate (it raises to cancel or step aside); ``check`` is the final test (tasks.content_problem)."""
@@ -654,7 +679,8 @@ def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=
     started, pages0 = clock(), fetch.pages
     fetch.stop.clear()
     seen = set(task.get("harvest_seen", [])) | {norm_url(u) for u in task.get("links", [])}
-    ctx = Ctx(spec, fetch, seen, log, lambda: budget_s - (clock() - started), task, search or ddgs_urls, ask or (llm_ask(llm) if llm else None), today)
+    ctx = Ctx(spec, fetch, seen, log, lambda: budget_s - (clock() - started), task, search or ddgs_urls, ask or (llm_ask(llm) if llm else None),
+               render or render_with_browser, today)
     log(f"harvest round {stats['rounds']} (budget {budget_s} s)")
     filed, out_of_time = None, False
     try:

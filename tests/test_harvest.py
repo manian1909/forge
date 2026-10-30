@@ -264,6 +264,7 @@ def run(task, tmp, **kw):
     kw.setdefault("today", TODAY)
     kw.setdefault("check", lambda t, a, d: "")
     kw.setdefault("search", lambda q: [])                  # tier 2 never touches the real web in a test
+    kw.setdefault("render", lambda u: None)                # nor does tier 3 start a browser
     filed = harvest.run_round(task, tmp / "results", lines.append, **kw)
     return filed, lines
 
@@ -486,7 +487,7 @@ def test_tier2_reads_pages_by_code_first_and_asks_the_model_at_most_three_times(
     pages = {"google-bengaluru": fixture("talentd_google_ux.html"), "boards.example.com": PLAIN}
     asked, opened = [], []
     fetch = harvest.Fetcher(get=lambda u: opened.append(u) or web_for(pages)(u))
-    ctx = harvest.Ctx(SPEC, fetch, set(), lambda m: None, lambda: 600, new_task(), search_for([google, listing, *plain]), ask_with(GOOD, asked), TODAY)
+    ctx = harvest.Ctx(SPEC, fetch, set(), lambda m: None, lambda: 600, new_task(), search_for([google, listing, *plain]), ask_with(GOOD, asked), today=TODAY)
     got = list(harvest.tier2(ctx))
     assert [c["_source"] for c in got] == ["search"] * 4 and got[0]["_company"] == "Google"
     assert len(asked) == harvest.MAX_EXTRACT and listing not in opened
@@ -496,7 +497,7 @@ def test_tier2_reads_pages_by_code_first_and_asks_the_model_at_most_three_times(
 def test_tier2_searches_something_new_each_round_and_needs_no_model_to_run():
     task, ran = new_task(), []
     for _ in range(2):
-        ctx = harvest.Ctx(SPEC, harvest.Fetcher(get=web_for({})), set(), lambda m: None, lambda: 600, task, search_for([], ran), None, TODAY)
+        ctx = harvest.Ctx(SPEC, harvest.Fetcher(get=web_for({})), set(), lambda m: None, lambda: 600, task, search_for([], ran), None, today=TODAY)
         assert list(harvest.tier2(ctx)) == []
     assert len(ran) == len(set(ran)) == 2 * harvest.MAX_SEARCH and tasks.stats_of(task)["searches"] == 2 * harvest.MAX_SEARCH
 
@@ -508,3 +509,41 @@ def test_a_round_with_tier2_files_a_match_found_by_search_and_counts_it(home):
                        search=search_for(["https://boards.example.com/job/9-firmware-intern"]))
     assert filed["_company"] == "Acme Robotics" and task["items"] == ["Acme Robotics Firmware Intern"]
     assert tasks.stats_of(task)["searches"] == harvest.MAX_SEARCH
+
+
+# ---------------------------------------------------------------- step 6: tier 3 (rendered pages)
+def js_ctx(urls, render, ask=None, left=600, seen=()):
+    return harvest.Ctx(SPEC, harvest.Fetcher(get=web_for({})), set(seen), lambda m: None, lambda: left, new_task(), None, ask, render, TODAY, list(urls))
+
+
+def test_tier3_renders_js_pages_and_asks_the_model_only_for_promising_ones():
+    texts = {"https://a.example/job/1": harvest.html_to_text(PLAIN), "https://a.example/job/2": None,
+             "https://a.example/job/3": "A long page about nothing in particular. " * 30}
+    asked = []
+    ctx = js_ctx(texts, texts.get, ask_with(GOOD, asked))
+    got = list(harvest.tier3(ctx))
+    assert [(c["_source"], c["_company"]) for c in got] == [("rendered", "Acme Robotics")] and len(asked) == 1
+    assert tasks.stats_of(ctx.task)["pages"] == 3
+
+
+def test_tier3_caps_the_model_calls_and_pages():
+    urls = [f"https://a.example/job/{i}" for i in range(9)]
+    asked, rendered = [], []
+    ctx = js_ctx(urls, lambda u: rendered.append(u) or harvest.html_to_text(PLAIN), ask_with(GOOD, asked))
+    assert len(list(harvest.tier3(ctx))) == harvest.MAX_EXTRACT_JS and len(rendered) == harvest.MAX_RENDER
+
+
+def test_tier3_does_nothing_when_little_time_is_left_or_a_page_is_already_judged():
+    rendered = []
+    assert list(harvest.tier3(js_ctx(["https://a.example/job/1"], lambda u: rendered.append(u), ask_with(GOOD), left=10))) == []
+    assert list(harvest.tier3(js_ctx(["https://a.example/job/1"], lambda u: rendered.append(u), ask_with(GOOD), seen={"a.example/job/1"}))) == []
+    assert rendered == []
+
+
+def test_a_js_only_page_goes_from_tier2_to_tier3(home):
+    task = new_task()
+    shell = "<html><head><title>Jobs</title></head><body><div id='app'></div><script>boot()</script></body></html>"
+    url = "https://spa.example.com/job/77-firmware-intern"
+    filed, lines = run(task, home, stages=[harvest.tier2, harvest.tier3], fetch=harvest.Fetcher(get=web_for({"spa.example.com": shell})),
+                       ask=ask_with(GOOD), search=search_for([url]), render=lambda u: harvest.html_to_text(PLAIN))
+    assert filed["_source"] == "rendered" and filed["_url"] == url
