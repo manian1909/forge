@@ -211,3 +211,31 @@ phrases Whisper invents from silence, and levelling of quiet microphones. If it 
 (shows the microphone, whether Windows has it muted, and a live level), `jarvis --list-mics`, `--mic "name"`.
 While music plays loudly through speakers the microphone hears it too; say Jarvis a little louder or use a headset.
 Playing a song reuses the YouTube / YouTube Music tab that is already open instead of opening a second one.
+
+## Posting hunts without the search loop (`assistant/harvest.py`)
+
+A repeating job that asks for postings in a sheet with a pay bar or a batch year ("find internships above 50,000 a month for
+the 2028 batch, details as lines: ..., name the sheet as interns") no longer lets the model drive the search. Code reads the
+sources and checks every result; the model is only asked to fill in the fields of one page, in a fixed JSON form.
+
+- **Which jobs:** `/regular <task>` flags the job `harvest` when `harvest.applies(prompt)` is true. Jobs made before this
+  keep the agent loop (they have no flag); `tasks.add(prompt, regular=True, harvest=False)` opts out.
+- **Sources:** tier 1 (no model, a few seconds): Unstop's public JSON API and talentd.in (schema.org `JobPosting` data plus the
+  "Takes batch ..." text). Tier 2: searches built by code (never the same twice), only single-posting addresses, JSON-LD or
+  Internshala lines read by code, and at most 3 model calls per round for pages with no structure. Tier 3: up to 5 pages that
+  need JavaScript are rendered in headless Chromium, at most 2 model calls. Pages are cached 6 h (`~/.forge/harvest_cache`).
+- **Rules** (in code, `harvest.rule_problem`): the pay is a figure, compared per month, a range counts at its **lower** end,
+  "above" is strict; the batch year must be stated by a phrase (an "all years" list does not count); the deadline has not
+  passed; the role is technical or the eligibility mentions engineering/B.Tech (owner's call: eligibility is enough, so a
+  design role that lists B.Tech counts). Then the old `tasks.content_problem` re-opens the link as the final check.
+- **One row per round**, then a 60 s gap. A round with no match ends by 600 s with the closest postings (company, role, pay,
+  batch, why not, link) in the job log, the notes file and `/jobs N`, then rests 30 min (its pages are cached anyway).
+- **The model call** is the OpenAI-compatible `response_format: json_schema` route on Ollama 0.40 (checked with forge-open).
+  The native `/api/chat` `format` route also works, but it needs `num_ctx` in `options`, and a value different from the
+  server's reloads the model (252 s measured), so it is not used. A reply that is not JSON, lacks a role/company, has no
+  pay figure, or quotes a pay text that is not on the page drops the page; it is never retried.
+- **Check it live:** `python scripts/harvest_check.py "<prompt>"` runs one round in a scratch folder with a cold cache and
+  prints a timeline and the time to the first row.
+- **Measured 2026-10-30** (job 20's prompt, 3 cold runs): first row after **14.0 s, 13.9 s, 10.1 s** (median 13.9 s; limit
+  120 s). All three filed Google's UX Design Intern (₹1L-1.5L a month, batch 2026-2029, B.Tech listed) from talentd after the
+  final check re-opened the link. Unstop (150 postings read in 4-9 s) had no posting above ₹50,000.
