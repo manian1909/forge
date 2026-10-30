@@ -547,3 +547,90 @@ def test_a_js_only_page_goes_from_tier2_to_tier3(home):
     filed, lines = run(task, home, stages=[harvest.tier2, harvest.tier3], fetch=harvest.Fetcher(get=web_for({"spa.example.com": shell})),
                        ask=ask_with(GOOD), search=search_for([url]), render=lambda u: harvest.html_to_text(PLAIN))
     assert filed["_source"] == "rendered" and filed["_url"] == url
+
+
+# ---------------------------------------------------------------- step 7: wired into tasks.run_one
+class WireAgent:
+    """What run_one needs from an agent on the harvest path (the model is never driven, only handed to the form-filler)."""
+    messages = []
+    llm = type("L", (), {"waited": 0.0})()
+    toolbox = type("T", (), {})()
+    journal = None
+
+
+def wire(monkeypatch, only=None, page_text=None):
+    """No network: tier 1 serves the fixtures, searches find nothing, and the final check opens the Google fixture."""
+    Real = harvest.Fetcher
+    monkeypatch.setattr(harvest, "Fetcher", lambda: Real(get=web(only)))
+    monkeypatch.setattr(harvest, "ddgs_urls", lambda q: [])
+    monkeypatch.setattr(harvest, "render_with_browser", lambda u: None)
+    monkeypatch.setattr(tasks, "fetch_page", lambda url: page_text or html_to_text(fixture("talentd_google_ux.html")))
+
+
+def cancel_after(task, n, slept):
+    def sleep(seconds):
+        slept.append(seconds)
+        if len(slept) >= n:
+            tasks.cancel(task["id"])
+    return sleep
+
+
+def test_add_flags_only_repeating_posting_hunts():
+    assert tasks.add(JOB20, regular=True)["harvest"] is True
+    assert "harvest" not in tasks.add(JOB20, regular=True, harvest=False)                # the explicit opt-out
+    assert "harvest" not in tasks.add(JOB20)                                       # a one-off request is not a repeating hunt
+    assert tasks.add("find cool github projects into an excel sheet. Details as lines: Name, Stars, Link", regular=True)["harvest"] is False
+    assert tasks.add("find ONE internship above 50000 a month for the 2028 batch", regular=True)["harvest"] is False     # no sheet asked for
+
+
+def test_run_one_files_a_row_with_no_agent_loop_and_rests_a_minute(home, monkeypatch):
+    wire(monkeypatch)
+    task, slept, lines = new_task(), [], []
+    done = tasks.run_one(task, WireAgent, None, lines.append, results_dir=home / "results", sleep=cancel_after(task, 2, slept))
+    assert done["status"] == "cancelled" and done["items"] == ["Google Bengaluru Hiring UX Design Intern (Summer 2027)"]
+    assert slept == [30, 30] and done["messages"] == []                              # REGULAR_GAP in two cancel-aware slices
+    title, rows = sheet(done, home)
+    assert title == "interns" and len(rows) == 2
+    s = tasks.stats_of(done)
+    assert s["rounds"] == 1 and s["filed"] == 1 and len(s["per_item_s"]) == 1 and s["active_s"] > 0
+    assert any("item 1 saved" in l for l in lines)
+
+
+def test_run_one_after_an_empty_round_waits_the_long_rest_and_keeps_the_misses(home, monkeypatch):
+    wire(monkeypatch, only=("electronic-arts-hiring-software-engineer-intern-hyderabad-50-000-month",))
+    task, slept = new_task(), []
+    done = tasks.run_one(task, WireAgent, None, lambda m: None, results_dir=home / "results", sleep=cancel_after(task, 3, slept))
+    assert done["items"] == [] and len(slept) == 3 and set(slept) == {30}
+    assert any("not above 50,000" in r["why"] for r in done["near_misses"].values())
+    text = tasks.describe(len(tasks.all_tasks()))
+    assert "closest postings that did not qualify" in text and "Electronic Arts" in text
+
+
+def test_describe_shows_how_long_a_row_took(home, monkeypatch):
+    wire(monkeypatch)
+    task = new_task()
+    tasks.run_one(task, WireAgent, None, lambda m: None, results_dir=home / "results", sleep=cancel_after(task, 1, []))
+    assert "seconds from the start of a round to its filed row:" in tasks.describe(len(tasks.all_tasks()))
+
+
+def test_a_waiting_request_makes_the_harvest_job_step_aside(home, monkeypatch):
+    wire(monkeypatch)
+    task = new_task()
+    tasks.add("what time is it")
+    lines = []
+    done = tasks.run_one(task, WireAgent, None, lines.append, results_dir=home / "results", sleep=lambda s: None)
+    assert done["status"] == "queued" and done["items"] == [] and any("stepping aside" in l for l in lines)
+
+
+def test_a_job_made_before_harvest_existed_keeps_the_agent_loop(home, monkeypatch):
+    wire(monkeypatch)
+    task = tasks.add(JOB20, regular=True, harvest=False)
+    ran = []
+
+    class Agent(WireAgent):
+        def run(self, prompt, hints="", **kw):
+            ran.append(prompt)
+            tasks.cancel(task["id"])
+            return "(nothing)", []
+    tasks.run_one(task, Agent, None, lambda m: None, results_dir=home / "results", sleep=lambda s: None)
+    assert ran and task["items"] == [] and "near_misses" not in task

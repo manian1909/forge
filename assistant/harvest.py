@@ -653,11 +653,13 @@ def keep_near_miss(task, c, spec, why):
         del near[url]
 
 
-def report_near_misses(task, results_dir, log, seconds):
-    """Nothing met the rule: say so, and list the closest postings, in the job log and in the notes file."""
+def report_near_misses(task, results_dir, log, seconds, write=True):
+    """Nothing met the rule: say so, and list the closest postings, in the job log and (when ``write``) in the notes file."""
     rows = sorted(task.get("near_misses", {}).values(), key=lambda r: r["rank"])[:SHOW_NEAR]
     log(f"No posting met the rule this round ({seconds:.0f} s). Closest: " + ("; ".join(
         f"{r['company']} {r['role']} ({r['stipend']}, batch {r['batch']}): {r['why']}" for r in rows) or "nothing was found"))
+    if not write:
+        return
     out = tasks.doc_base(task, results_dir).with_suffix(".md")
     out.parent.mkdir(parents=True, exist_ok=True)
     table = "".join(f"| {r['company']} | {r['role']} | {r['stipend']} | {r['batch']} | {r['why']} | {r['link']} |\n" for r in rows)
@@ -671,7 +673,8 @@ def report_near_misses(task, results_dir, log, seconds):
 def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=time.monotonic, today=None,
               between=lambda: None, check=None, stages=None, search=None, ask=None, render=None):
     """One round of a repeating posting hunt: read the sources, judge every new candidate by the rules, file the first that
-    passes (one per round, as the agent path does) or report the closest misses when the budget runs out. ``between`` is
+    passes (one per round, as the agent path does) or report the closest misses when the budget runs out (the caller counts
+    the working time). ``between`` is
     called before each candidate (it raises to cancel or step aside); ``check`` is the final test (tasks.content_problem)."""
     spec, fetch, check = spec_from_prompt(task["prompt"]), fetch or Fetcher(), check or tasks.content_problem
     stats = tasks.stats_of(task)
@@ -682,7 +685,7 @@ def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=
     ctx = Ctx(spec, fetch, seen, log, lambda: budget_s - (clock() - started), task, search or ddgs_urls, ask or (llm_ask(llm) if llm else None),
                render or render_with_browser, today)
     log(f"harvest round {stats['rounds']} (budget {budget_s} s)")
-    filed, out_of_time = None, False
+    filed, out_of_time, judged = None, False, 0
     try:
         for stage in stages or STAGES:
             for c in stage(ctx):
@@ -692,6 +695,7 @@ def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=
                 between()
                 if seen_before(c, seen):
                     continue
+                judged += 1
                 answer = as_answer(c, spec)
                 why = rule_problem(c, spec, today) or check(task, answer, results_dir)
                 tasks.note_reason(task, why)
@@ -711,10 +715,9 @@ def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=
     finally:
         fetch.stop.set()                                   # sources still crawling stop at their next page
         stats["pages"] += fetch.pages - pages0
-        stats["active_s"] += clock() - started
         task["harvest_seen"] = sorted(seen)[-5000:]
     if out_of_time:
         log("time budget used")
     if not filed:
-        report_near_misses(task, results_dir, log, clock() - started)
+        report_near_misses(task, results_dir, log, clock() - started, write=judged > 0)   # a quiet round adds nothing to the notes
     return filed

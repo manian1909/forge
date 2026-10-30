@@ -27,6 +27,8 @@ OPEN = ("queued", "running")
 REGULAR_GAP = 60         # seconds between items of a /regular task, so searches are not hammered
 REGULAR_REMEMBER = 40    # item names fed back to the model so it does not repeat itself (the notes file keeps all)
 BAD_REST = 1800          # seconds to rest after MAX_BAD_TURNS failures in a row
+HARVEST_BUDGET = 600     # seconds a harvest round may take before it reports its closest misses (harvest.py)
+HARVEST_REST = 1800      # seconds to rest after a harvest round that filed nothing; its pages are cached, so sooner would only repeat it
 MAX_BAD_TURNS = 12       # failed items in a row before a /regular task gives up (a dead network, not one bad page)
 SHEET_RE = re.compile(r"excel|xlsx|spreadsheet", re.I)
 PAIR_RE = re.compile(r"^\W*Label:\s*(.+?)\s*\n\W*Value:\s*(.+)$", re.M | re.I)
@@ -75,11 +77,16 @@ def all_tasks():
     return sorted(rows, key=lambda t: t["created"])
 
 
-def add(prompt, regular=False):
+def add(prompt, regular=False, harvest=None):
+    """Queue a task. A repeating 'find postings into a sheet' task gets ``harvest`` (code picks the sources, see harvest.py)
+    unless ``harvest=False``; tasks made before that existed keep the agent loop."""
     n = len(list(folder().glob("*.json"))) + 1
     task = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{n}", "prompt": prompt, "status": "queued", "created": time.time(),
             "messages": [], "answer": "", "errors": 0, "rounds": 0, "pauses": 0, "paused_s": 0.0, "log": [],
             "regular": regular, "items": [], "bad_turns": 0}
+    if regular and harvest is not False:
+        from . import harvest as hv
+        task["harvest"] = hv.applies(prompt)
     stats_of(task)
     return save(task)
 
@@ -312,6 +319,8 @@ def numbers(t):
            f"{mins / s['searches']:.1f} min per search" if s["searches"] else "", f"{mins / c:.1f} min per candidate" if c else "",
            f"{mins / f:.0f} min per filed item" if f else "no item filed yet"]
     out.append("average: " + ", ".join(x for x in avg if x))
+    if s.get("per_item_s"):
+        out.append("seconds from the start of a round to its filed row: " + ", ".join(f"{x:.0f}" for x in s["per_item_s"][-10:]))
     top = sorted(s["reasons"].items(), key=lambda kv: -kv[1])[:5]
     if top:
         out.append("top rejection reasons: " + ", ".join(f"{k} {v}" for k, v in top))
@@ -332,6 +341,10 @@ def describe(number=None):
             out.append(f"items filed: {len(t.get('items', []))}" + (f" ({'; '.join(t['items'][-10:])})" if t.get("items") else ""))
             out.append(f"items rejected: {len(t.get('skipped', []))} distinct")
             out += numbers(t)
+        if t.get("near_misses"):
+            close = sorted(t["near_misses"].values(), key=lambda r: r["rank"])[:3]
+            out.append("closest postings that did not qualify:\n" + "\n".join(
+                f"- {r['company']} {r['role']} ({r['stipend']}, batch {r['batch']}): {r['why']}" for r in close))
         out += [f"{k.replace('_', ' ')}: {t[k]}" for k in ("sheet_file", "result_file", "log_file") if t.get(k)]
         if t.get("answer") and not t.get("regular"):
             out.append(f"answer: {t['answer'][:600]}")
@@ -698,6 +711,14 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         if task.get("regular") and any(t["status"] in OPEN and not t.get("regular") for t in all_tasks()):
             raise Yielded()             # a request is waiting: park this repeating job here and carry on with it later
 
+    def check_in():
+        if (load(task["id"]) or {}).get("status") == "cancelled":
+            raise Cancelled()
+        urgent()
+
+    def rest_interrupted():
+        return (load(task["id"]) or {}).get("status") == "cancelled" or any(t["status"] in OPEN and not t.get("regular") for t in all_tasks())
+
     while True:
         agent = make_agent()
         agent.journal = journal
@@ -729,10 +750,21 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         hooks = dict(on_tool=on_tool,
                      on_result=lambda n, r: log(f"  -> {len(r)} chars: {' '.join(r.split())[:140] if r.strip() else '(no output)'}"),
                      on_retry=lambda why: log(f"retrying: {why}"))
+        use_harvest = bool(task.get("regular") and task.get("harvest"))     # code picks the sources; the model only fills in a page's fields
         try:
-            if ensure:
+            if ensure and not use_harvest:
                 ensure()
-            if task["messages"]:
+            if use_harvest:
+                check_in()
+                from . import harvest
+                base_ask = harvest.llm_ask(agent.llm)
+
+                def ask(text):
+                    if ensure:
+                        ensure()                # the server is only needed once a page has to go to the model
+                    return base_ask(text)
+                filed = harvest.run_round(task, results_dir, log, llm=agent.llm, budget_s=HARVEST_BUDGET, between=check_in, ask=ask)
+            elif task["messages"]:
                 log("resuming from the last saved step")
                 answer, _ = agent.resume(turn_prompt(task), task["messages"], **hooks)
             else:
@@ -767,6 +799,24 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             stats_of(task)["active_s"] += max(0.0, time.monotonic() - started - (getattr(agent.llm, "waited", 0.0) - waited_before))
         task["messages"] = agent.messages
         task["paused_s"] += getattr(agent.llm, "waited", 0.0) - waited_before
+        if use_harvest:
+            task["errors"] = 0
+            for resting in (False, True):           # decide before the rest and again after it: a cancel made during the rest must not be saved over
+                if resting:
+                    rest = REGULAR_GAP if filed else HARVEST_REST
+                    for _ in range(max(1, rest // 30)):     # in slices, so a cancel or a waiting request is noticed
+                        sleep(30)
+                        if rest_interrupted():
+                            break
+                if rest_interrupted():
+                    if (load(task["id"]) or {}).get("status") == "cancelled":
+                        say(f"[{task['id']}] cancelled")
+                        return load(task["id"])
+                    task["status"] = "queued"       # a request is waiting: step aside, come back afterwards
+                    save(task)
+                    return task
+                save(task)
+            continue
         if answer.startswith("(stopped: too many tool steps") and task["rounds"] + 1 < MAX_ROUNDS:
             task["rounds"] += 1
             log("used its step budget; continuing")

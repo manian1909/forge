@@ -479,11 +479,11 @@ def test_a_rejected_item_is_sent_back_with_the_reason_and_the_same_task_shares_o
                 return replies.pop(0), []
         return FakeAgent
 
-    first = tasks.add(prompt, regular=True)
+    first = tasks.add(prompt, regular=True, harvest=False)    # this test is about the agent path
     tasks.run_one(first, fake(first, [row.format("Cgi", "Best in Industry"), row.format("Acme", "60,000")]),
                   None, lambda m: None, results_dir=tmp_path / "r", sleep=lambda s: None)
     assert "'Cgi Labs Intern' cannot be used: Stipend 'Best in Industry' is not a figure" in seen[0]
-    second = tasks.add(prompt, regular=True)                 # same task again, a new job: same sheet, old names remembered
+    second = tasks.add(prompt, regular=True, harvest=False)                 # same task again, a new job: same sheet, old names remembered
     second["skipped"], second["skip_why"] = ["Cgi Labs Intern"], {"Cgi Labs Intern": "no figure"}
     tasks.save(second)
     tasks.run_one(second, fake(second, [row.format("Cgi", "70,000"), row.format("Beta", "80,000")]),
