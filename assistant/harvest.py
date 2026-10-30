@@ -7,6 +7,7 @@ fields of ONE page, in a fixed JSON form. See PLAN_WEB_HARVEST.md.
 import datetime
 import hashlib
 import json
+import queue
 import re
 import threading
 import time
@@ -153,10 +154,12 @@ class Fetcher:
 
     def __init__(self, get=http_get, clock=time.time, per_domain=PER_DOMAIN):
         self.get, self.clock, self.per_domain = get, clock, per_domain
-        self.gates, self.lock, self.pages = {}, threading.Lock(), 0
+        self.gates, self.lock, self.pages, self.stop = {}, threading.Lock(), 0, threading.Event()
 
     def __call__(self, url):
-        cache = forge_home() / "harvest_cache" / (hashlib.sha1(url.encode()).hexdigest() + ".txt")
+        if self.stop.is_set():                      # the round is over: let the sources still working end quickly
+            raise RuntimeError("round over")
+        cache =forge_home() / "harvest_cache" / (hashlib.sha1(url.encode()).hexdigest() + ".txt")
         try:
             if self.clock() - cache.stat().st_mtime < CACHE_TTL:
                 return cache.read_text(encoding="utf-8")
@@ -238,8 +241,9 @@ def unstop_years(e):
     return years
 
 
-def unstop_api(spec, fetch, pages=5, term=""):
-    """Open internships/jobs from Unstop's public JSON API, one candidate per item (pay and batch are in the data)."""
+def unstop_api(spec, fetch, pages=5, term="", emit=lambda c: None):
+    """Open internships/jobs from Unstop's public JSON API, one candidate per item (pay and batch are in the data).
+    ``emit`` gets each candidate as soon as its page is read."""
     out = []
     for page in range(1, pages + 1):
         data = json.loads(fetch(UNSTOP.format(kind="jobs" if spec.kind == "job" else "internships", page=page,
@@ -263,6 +267,7 @@ def unstop_api(spec, fetch, pages=5, term=""):
                 stipend=(f"₹{lo:,} - {hi:,} per {unit}" if hi and hi != lo else f"₹{lo:,} per {unit}") if paid else "Not stated",
                 eligibility=(f"Batch {', '.join(sorted(years))}" if years else "Batch not stated") + (f"; {', '.join(groups + eng)}" if groups + eng else ""),
                 skills=", ".join(s.get("skill_name") or s.get("skill") or "" for s in it.get("required_skills") or [])))
+            emit(out[-1])
         if page >= int(data.get("last_page") or 1):
             break
     return out
@@ -340,13 +345,148 @@ TALENTD = "https://www.talentd.in"
 CATEGORY_RE = re.compile(r"(-jobs|^freshers|^internships|^skills|^tags|^companies|^jobs-in-.*)$")
 
 
-def talentd(spec, fetch, seen=frozenset()):
-    """talentd's internship list (and the freshers list for jobs): open each posting and read its JobPosting data."""
+def talentd(spec, fetch, seen=frozenset(), emit=lambda c: None):
+    """talentd's internship list (and the freshers list for jobs): open each posting and read its JobPosting data.
+    ``emit`` gets each candidate as soon as its posting is read, so the first row does not wait for the whole crawl."""
     urls = []
     for listing in ("/jobs/internships",) + (("/jobs/freshers",) if spec.kind == "job" else ()):
         for slug in re.findall(r"""href=["']/jobs/([^"'#?]+)""", fetch(TALENTD + listing)):
             url = f"{TALENTD}/jobs/{slug}"
             if not CATEGORY_RE.search(slug) and url not in urls and norm_url(url) not in seen:
                 urls.append(url)
-    pages = parallel(lambda u: (u, fetch(u)), urls)
-    return [c for p in pages if p for c in jsonld_posting(p[1], p[0], spec, "talentd")]
+    def one(url):
+        found = jsonld_posting(fetch(url), url, spec, "talentd")
+        for c in found:
+            emit(c)
+        return found
+    return [c for found in parallel(one, urls) if found for c in found]
+
+
+# ---------------------------------------------------------------- a round
+MAX_NEAR, SHOW_NEAR = 30, 5          # near-misses kept in the task / shown in the report
+RETRY_LATER = "did not open"         # a link that failed to open is not a verdict on the posting
+
+
+@dataclass
+class Ctx:
+    """What a stage (one tier of sources) gets: the rule, the fetcher, what is already judged, the log, the time left."""
+    spec: Spec
+    fetch: object
+    seen: set
+    note: object
+    left: object                     # () -> seconds of budget left
+    llm: object = None
+    today: object = None
+
+
+def tier1(ctx):
+    """The sources that need no model: Unstop's API and talentd, in parallel; whichever answers first is read first.
+    A source that fails is logged and skipped."""
+    jobs = {"unstop": lambda emit: unstop_api(ctx.spec, ctx.fetch, emit=emit),
+            "talentd": lambda emit: talentd(ctx.spec, ctx.fetch, ctx.seen, emit)}
+    q, END = queue.Queue(), object()
+
+    def work(name, fn):
+        try:
+            ctx.note(f"source {name}: {len(fn(q.put))} postings")
+        except Exception as e:  # noqa: BLE001 - a dead source never fails the round
+            ctx.note(f"source {name} failed: {type(e).__name__}: {str(e)[:100]}")
+        q.put(END)
+    for name, fn in jobs.items():
+        threading.Thread(target=work, args=(name, fn), daemon=True).start()
+    running = len(jobs)
+    while running:
+        try:
+            c = q.get(timeout=1.0)
+        except queue.Empty:
+            if ctx.left() <= 0:
+                ctx.note("a source was still working when the time budget ran out")
+                return
+            continue
+        if c is END:
+            running -= 1
+        else:
+            yield c
+
+
+STAGES = [tier1]
+
+
+def closeness(c, spec):
+    """Sort key for near-misses, closest first: a figure within 20% of the bar and the year stated comes first."""
+    year_ok = not spec.years or bool(spec.years & set(c["_years"]))
+    return [0 if (c["_monthly"] or 0) >= 0.8 * spec.min_monthly and year_ok else 1, -(c["_monthly"] or 0)]
+
+
+def keep_near_miss(task, c, spec, why):
+    near = task.setdefault("near_misses", {})
+    near[c["_url"]] = {"company": c["_company"], "role": c["_title"][:80], "stipend": c.get("Stipend", ""),
+                       "batch": ", ".join(sorted(c["_years"])) or "not stated", "link": c["_url"], "why": why, "rank": closeness(c, spec)}
+    for url in sorted(near, key=lambda u: near[u]["rank"])[MAX_NEAR:]:
+        del near[url]
+
+
+def report_near_misses(task, results_dir, log, seconds):
+    """Nothing met the rule: say so, and list the closest postings, in the job log and in the notes file."""
+    rows = sorted(task.get("near_misses", {}).values(), key=lambda r: r["rank"])[:SHOW_NEAR]
+    log(f"No posting met the rule this round ({seconds:.0f} s). Closest: " + ("; ".join(
+        f"{r['company']} {r['role']} ({r['stipend']}, batch {r['batch']}): {r['why']}" for r in rows) or "nothing was found"))
+    out = tasks.doc_base(task, results_dir).with_suffix(".md")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    table = "".join(f"| {r['company']} | {r['role']} | {r['stipend']} | {r['batch']} | {r['why']} | {r['link']} |\n" for r in rows)
+    with open(out, "a", encoding="utf-8") as f:
+        f.write(f"\n## No posting met the rule ({time.strftime('%Y-%m-%d %H:%M')})\n\n" +
+                (f"Closest {len(rows)}:\n\n| Company | Role | Stipend | Batch | Why it failed | Link |\n|---|---|---|---|---|---|\n{table}" if rows
+                 else "No postings were found at all.\n"))
+    task["result_file"] = str(out)
+
+
+def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=time.monotonic, today=None,
+              between=lambda: None, check=None, stages=None):
+    """One round of a repeating posting hunt: read the sources, judge every new candidate by the rules, file the first that
+    passes (one per round, as the agent path does) or report the closest misses when the budget runs out. ``between`` is
+    called before each candidate (it raises to cancel or step aside); ``check`` is the final test (tasks.content_problem)."""
+    spec, fetch, check = spec_from_prompt(task["prompt"]), fetch or Fetcher(), check or tasks.content_problem
+    stats = tasks.stats_of(task)
+    stats["rounds"] += 1
+    started, pages0 = clock(), fetch.pages
+    fetch.stop.clear()
+    seen = set(task.get("harvest_seen", [])) | {norm_url(u) for u in task.get("links", [])}
+    ctx = Ctx(spec, fetch, seen, log, lambda: budget_s - (clock() - started), llm, today)
+    log(f"harvest round {stats['rounds']} (budget {budget_s} s)")
+    filed, out_of_time = None, False
+    try:
+        for stage in stages or STAGES:
+            for c in stage(ctx):
+                if ctx.left() <= 0:
+                    out_of_time = True
+                    break
+                between()
+                if seen_before(c, seen):
+                    continue
+                answer = as_answer(c, spec)
+                why = rule_problem(c, spec, today) or check(task, answer, results_dir)
+                tasks.note_reason(task, why)
+                if why:
+                    if RETRY_LATER not in why:
+                        seen.update((norm_url(c["_url"]), repeat_key(c)))
+                    keep_near_miss(task, c, spec, why)
+                    continue
+                tasks.add_item(task, answer, results_dir)
+                seen.update((norm_url(c["_url"]), repeat_key(c)))
+                filed = c
+                stats.setdefault("per_item_s", []).append(round(clock() - started, 1))
+                log(f"item {len(task['items'])} saved: {task['items'][-1]} (first row after {stats['per_item_s'][-1]:.0f} s)")
+                break
+            if filed or out_of_time:
+                break
+    finally:
+        fetch.stop.set()                                   # sources still crawling stop at their next page
+        stats["pages"] += fetch.pages - pages0
+        stats["active_s"] += clock() - started
+        task["harvest_seen"] = sorted(seen)[-5000:]
+    if out_of_time:
+        log("time budget used")
+    if not filed:
+        report_near_misses(task, results_dir, log, clock() - started)
+    return filed

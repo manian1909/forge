@@ -219,3 +219,136 @@ def test_fetcher_caches_for_six_hours_and_limits_one_site_to_two_at_once():
 
 def test_parallel_turns_an_exception_into_none():
     assert harvest.parallel(lambda x: 1 / x, [1, 0, 2]) == [1.0, None, 0.5]
+
+
+# ---------------------------------------------------------------- step 4: run_round
+from openpyxl import load_workbook
+
+from assistant import tasks
+from assistant.tools import html_to_text
+
+POSTS = {"google-bengaluru-hiring-ux-design-intern-summer-2027-internship": "talentd_google_ux.html",
+         "electronic-arts-hiring-software-engineer-intern-hyderabad-50-000-month": "talentd_ea_50k.html",
+         "ibm-hiring-software-developer-in-bangalore-hybrid-role": "talentd_ibm_6_9lpa.html",
+         "honeywell-is-hiring-ai-intern-bengaluru-40-000-month": "talentd_honeywell_ai.html"}
+
+
+def web(only=None, unstop=True, tick=None):
+    """A get() for the two tier-1 sources. ``only`` limits the talentd postings that exist; ``tick`` runs on each call."""
+    one_page = json.loads(fixture("unstop_page.json"))
+    one_page["data"]["last_page"] = 1
+
+    def get(url):
+        if tick:
+            tick(url)
+        if "unstop.com/api" in url:
+            if not unstop:
+                raise OSError("unstop is down")
+            return json.dumps(one_page)
+        if url.endswith("/jobs/internships"):
+            return fixture("talentd_internships.html")
+        slug = url.rsplit("/", 1)[1]
+        if slug in POSTS and (only is None or slug in only):
+            return fixture(POSTS[slug])
+        raise OSError("dead page")
+    return get
+
+
+def new_task():
+    return tasks.add(JOB20, regular=True)
+
+
+def run(task, tmp, **kw):
+    lines = []
+    kw.setdefault("fetch", harvest.Fetcher(get=web()))
+    kw.setdefault("today", TODAY)
+    kw.setdefault("check", lambda t, a, d: "")
+    filed = harvest.run_round(task, tmp / "results", lines.append, **kw)
+    return filed, lines
+
+
+def sheet(task, tmp):
+    path = tasks.doc_base(task, tmp / "results").with_suffix(".xlsx")
+    ws = load_workbook(path).active
+    return ws.title, [[c.value for c in r] for r in ws.iter_rows()]
+
+
+def test_a_match_is_filed_as_one_row_in_a_sheet_called_interns(home):
+    task = new_task()
+    filed, lines = run(task, home)
+    assert filed["_company"] == "Google" and task["items"] == ["Google Bengaluru Hiring UX Design Intern (Summer 2027)"]
+    title, rows = sheet(task, home)
+    assert title == "interns" and rows[0] == SPEC.fields and len(rows) == 2
+    assert rows[1][:2] == ["Google", "Google Bengaluru Hiring UX Design Intern (Summer 2027) | Internship"]
+    assert rows[1][3] == "₹1L–1.5L a month" and rows[1][8].endswith("summer-2027-internship")
+    s = tasks.stats_of(task)
+    assert s["filed"] == 1 and s["candidates"] >= 1 and len(s["per_item_s"]) == 1 and s["rounds"] == 1
+    assert any("saved" in l for l in lines)
+
+
+def test_the_same_round_again_files_nothing_new(home):
+    task = new_task()
+    run(task, home)
+    filed, lines = run(task, home, fetch=harvest.Fetcher(get=web()))
+    assert filed is None and len(task["items"]) == 1 and len(sheet(task, home)[1]) == 2
+    assert any("No posting met the rule" in l for l in lines)
+    assert task["harvest_seen"] and tasks.stats_of(task)["rounds"] == 2
+
+
+def test_no_match_stops_at_the_budget_and_writes_the_near_miss_table(home):
+    task = new_task()
+    clock = [0.0]
+    posts = [c for n in ("talentd_ea_50k", "talentd_ibm_6_9lpa", "talentd_honeywell_ai", "talentd_google_ux")
+             for c in harvest.jsonld_posting(fixture(n + ".html"), "u", SPEC, "talentd")]
+
+    def between():
+        clock[0] += 100                               # each candidate costs 100 s on the fake clock
+
+    filed, lines = run(task, home, budget_s=250, clock=lambda: clock[0], between=between, stages=[lambda ctx: iter(posts)])
+    assert filed is None and task["items"] == []         # Google, the fourth, would match but the budget ended before it
+    md = tasks.doc_base(task, home / "results").with_suffix(".md").read_text(encoding="utf-8")
+    assert "No posting met the rule" in md and "| Company | Role | Stipend |" in md
+    near = sorted(task["near_misses"].values(), key=lambda r: r["rank"])
+    assert [r["company"] for r in near] == ["Electronic Arts", "Honeywell", "IBM"]      # 2028 stated and close to the bar comes first
+    assert all("not above 50,000" in r["why"] for r in near)
+    assert not tasks.doc_base(task, home / "results").with_suffix(".xlsx").exists()
+    assert any("time budget used" in l for l in lines) and any("Closest: Electronic Arts" in l for l in lines)
+
+
+def test_a_dead_source_does_not_fail_the_round(home):
+    task = new_task()
+    filed, lines = run(task, home, fetch=harvest.Fetcher(get=web(unstop=False)))
+    assert filed["_company"] == "Google" and any("source unstop failed" in l for l in lines)
+
+
+def test_every_source_dead_still_ends_with_a_report(home):
+    task = new_task()
+
+    def dead(url):
+        raise OSError("offline")
+    filed, lines = run(task, home, fetch=harvest.Fetcher(get=dead))
+    assert filed is None and any("nothing was found" in l for l in lines)
+
+
+def test_between_can_cancel_the_round(home):
+    class Cancel(Exception):
+        pass
+
+    def between():
+        raise Cancel()
+    with pytest.raises(Cancel):
+        run(new_task(), home, between=between)
+
+
+def test_the_real_final_check_passes_google_and_catches_a_wrong_figure(home, monkeypatch):
+    page = html_to_text(fixture("talentd_google_ux.html"))
+    monkeypatch.setattr(tasks, "fetch_page", lambda url: page)
+    task = new_task()
+    filed, _ = run(task, home, check=tasks.content_problem)
+    assert filed["_company"] == "Google"
+    monkeypatch.setattr(tasks, "fetch_page", lambda url: "A posting. Batch 2028. Pay is hidden. " * 20)
+    other = new_task()
+    other["id"] += "-b"
+    other["prompt"] = JOB20.replace("as interns", "as other")        # a different sheet from the first one's
+    filed, lines = run(other, home, check=tasks.content_problem)
+    assert filed is None and any("does not show the stipend" in r["why"] for r in other["near_misses"].values())

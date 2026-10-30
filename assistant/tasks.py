@@ -96,7 +96,9 @@ REASON_LABELS = ((r"already filed or rejected", "repeat of an earlier one"), (r"
                  (r"does not mention", "year not on the page"), (r"does not show the", "figure not on the linked page"),
                  (r"did not open", "link did not open"), (r"no web link", "no link"), (r"listing page", "listing page, not the posting"),
                  (r"stopped early|no ITEM line|too short|requested fields|field: value", "wrong answer form"),
-                 (r"no page was opened|only searched", "no page opened"))
+                 (r"no page was opened|only searched", "no page opened"), (r"stipend not stated", "figure not stated"),
+                 (r"batch not stated", "year not stated"), (r"not an engineering", "not an engineering role"),
+                 (r"deadline .* has passed", "deadline passed"))
 
 
 def note_reason(task, why, candidate=True):
