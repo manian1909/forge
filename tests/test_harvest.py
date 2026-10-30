@@ -1,6 +1,9 @@
 """Offline tests for assistant/harvest.py: fixtures from tests/fixtures/harvest, a fake fetch, a fake clock, a tmp FORGE_HOME."""
 
 import datetime
+import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -15,6 +18,26 @@ JOB20 = ("Find ONE internship posting for engineering students of the 2028 batch
          "if either is missing or unclear, skip it and pick another. create an excel sheet and save all entries in it ,name the "
          "sheet as interns.")
 TODAY = datetime.date(2026, 10, 29)
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "forge"))
+    return tmp_path
+
+
+def fixture(name):
+    return (FIX / name).read_text(encoding="utf-8")
+
+
+def fake_web(**pages):
+    """A get() that serves the named fixtures by url; anything else is a 404-style error."""
+    def get(url):
+        for part, text in pages.items():
+            if part in url:
+                return text
+        raise OSError(f"no fixture for {url}")
+    return get
 
 
 def test_spec_from_job20_prompt():
@@ -87,3 +110,112 @@ def test_existing_checks_now_read_lakh_and_trailing_unit_ranges():
     from assistant import tasks
     assert tasks.parse_amount("₹1L–1.5L a month") == 100000 and tasks.parse_amount("₹6–9 LPA") == 600000
     assert tasks.parse_amount("₹50K a month") == 50000 and tasks.parse_amount("₹ 8,000 - 15,000 /month") == 8000
+
+
+# ---------------------------------------------------------------- step 3: adapters
+SPEC = harvest.spec_from_prompt(JOB20)
+
+
+def test_unstop_api_reads_pay_years_and_deadline():
+    fetch = harvest.Fetcher(get=fake_web(unstop=fixture("unstop_page.json")))
+    got = harvest.unstop_api(SPEC, fetch, pages=1)
+    assert len(got) == 5 and all(c["_source"] == "unstop" and c["_url"].startswith("https://unstop.com/") for c in got)
+    flirk, primebulls = got[0], got[1]
+    assert flirk["_years"] == {"2027", "2028"} and flirk["_monthly"] is None and flirk["Stipend"] == "Not stated"       # unpaid
+    assert primebulls["_monthly"] == 8000 and primebulls["Stipend"] == "₹8,000 - 15,000 per month"
+    assert primebulls["_years"] == set() and primebulls["_deadline"] == "2026-11-13"                                      # 'all' says nothing
+    assert "Engineering Students" in flirk["Eligibility"]
+    assert list(flirk)[:9] == SPEC.fields
+
+
+def test_unstop_stops_at_the_last_page_and_a_yearly_figure_is_divided():
+    data = json.loads(fixture("unstop_page.json"))
+    data["data"]["last_page"] = 1
+    it = data["data"]["data"][1]
+    it["jobDetail"].update(pay_in="yearly", min_salary=1200000, max_salary=None)
+    seen = []
+    c = harvest.unstop_api(SPEC, harvest.Fetcher(get=lambda u: seen.append(u) or json.dumps(data)), pages=5)
+    assert len(seen) == 1 and c[1]["_monthly"] == 100000 and c[1]["Stipend"] == "₹1,200,000 per year"
+
+
+@pytest.mark.parametrize("name,monthly,years,problem", [
+    ("talentd_google_ux.html", 100000, {"2026", "2027", "2028", "2029"}, ""),
+    ("talentd_ea_50k.html", 50000, {"2026", "2027", "2028", "2029"}, "not above 50,000"),
+    ("talentd_ibm_6_9lpa.html", 50000, {"2025", "2026"}, "not above 50,000"),
+    ("talentd_honeywell_ai.html", 40000, {"2026", "2027", "2028", "2029"}, "not above 50,000")])
+def test_jsonld_posting_on_talentd_fixtures(name, monthly, years, problem):
+    (c,) = harvest.jsonld_posting(fixture(name), "https://www.talentd.in/jobs/x", SPEC, "talentd")
+    assert (c["_monthly"], c["_years"]) == (monthly, years)
+    assert problem in harvest.rule_problem(c, SPEC, datetime.date(2026, 10, 29)) if problem else harvest.rule_problem(c, SPEC, TODAY) == ""
+
+
+def test_google_row_uses_the_pages_own_wording_for_pay():
+    (c,) = harvest.jsonld_posting(fixture("talentd_google_ux.html"), "u", SPEC)
+    assert c["Company"] == "Google" and c["Location"] == "Bengaluru" and c["Stipend"] == "₹1L–1.5L a month"
+    assert c["Deadline"] == "2026-11-27" and "2028" in c["Eligibility"] and "Takes batch" in c["_evidence"]
+    assert harvest.as_answer(c, SPEC).splitlines()[:2] == ["ITEM: Google Bengaluru Hiring UX Design Intern (Summer 2027)", "Company: Google"]
+
+
+def test_pages_without_a_jobposting_give_nothing():
+    for name in ("internshala_detail.html", "no_structure.html"):
+        assert harvest.jsonld_posting(fixture(name), "u", SPEC) == []
+
+
+def test_job_postings_finds_plain_list_and_graph_forms():
+    jp = {"@type": "JobPosting", "title": "A"}
+    page = lambda d: f'<script type="application/ld+json">{json.dumps(d)}</script>'
+    assert harvest.job_postings(page(jp)) == harvest.job_postings(page([{"@type": "WebSite"}, jp])) ==         harvest.job_postings(page({"@graph": [{"@type": "Organization"}, jp]})) == [jp]
+    assert harvest.job_postings('<script type="application/ld+json">{broken</script>') == []
+
+
+def test_talentd_skips_category_links_and_a_dead_posting_does_not_fail_it():
+    served = []
+    posts = {"google-bengaluru-hiring-ux-design-intern-summer-2027-internship": "talentd_google_ux.html",
+             "electronic-arts-hiring-software-engineer-intern-hyderabad-50-000-month": "talentd_ea_50k.html"}
+
+    def get(url):
+        served.append(url)
+        if url.endswith("/jobs/internships"):
+            return fixture("talentd_internships.html")
+        slug = url.rsplit("/", 1)[1]
+        if slug in posts:
+            return fixture(posts[slug])
+        raise OSError("dead")
+    got = harvest.talentd(SPEC, harvest.Fetcher(get=get))
+    assert sorted(c["_company"] for c in got) == ["Electronic Arts", "Google"]
+    assert not any(u.endswith(("design-jobs", "/freshers", "jobs-in-pune", "/skills", "/tags")) for u in served)
+    assert len(served) == 20                                                   # the list + 19 postings, every one tried once
+
+
+def test_talentd_leaves_out_postings_already_seen():
+    seen = {"talentd.in/jobs/electronic-arts-hiring-software-engineer-intern-hyderabad-50-000-month"}
+    served = []
+    harvest.talentd(SPEC, harvest.Fetcher(get=lambda u: served.append(u) or fixture("talentd_internships.html")), seen)
+    assert not any("electronic-arts" in u for u in served)
+
+
+def test_fetcher_caches_for_six_hours_and_limits_one_site_to_two_at_once():
+    calls, now = [], [1000.0]
+    f = harvest.Fetcher(get=lambda u: calls.append(u) or "x", clock=lambda: time.time() + now[0])
+    f("https://a.test/1"), f("https://a.test/1")
+    assert len(calls) == 1
+    now[0] += harvest.CACHE_TTL + 5
+    f("https://a.test/1")
+    assert len(calls) == 2
+    live, peak, lock = [0], [0], threading.Lock()
+
+    def slow(url):
+        with lock:
+            live[0] += 1
+            peak[0] = max(peak[0], live[0])
+        time.sleep(0.05)
+        with lock:
+            live[0] -= 1
+        return "ok"
+    g = harvest.Fetcher(get=slow)
+    harvest.parallel(g, [f"https://b.test/{i}" for i in range(8)], workers=8)
+    assert peak[0] <= harvest.PER_DOMAIN
+
+
+def test_parallel_turns_an_exception_into_none():
+    assert harvest.parallel(lambda x: 1 / x, [1, 0, 2]) == [1.0, None, 0.5]
