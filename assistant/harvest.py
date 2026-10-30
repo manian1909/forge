@@ -362,6 +362,204 @@ def talentd(spec, fetch, seen=frozenset(), emit=lambda c: None):
     return [c for found in parallel(one, urls) if found for c in found]
 
 
+# ---------------------------------------------------------------- tier 2: code-made searches, single posting pages
+MAX_SEARCH, MAX_EXTRACT = 6, 3       # searches and model calls per round
+DEFAULT_SITES = ("talentd.in", "unstop.com", "internshala.com", "campusdrive.in")
+NO_SCRAPE = ("linkedin", "indeed", "glassdoor", "github")      # login walls / not about jobs (plan section 9)
+NOT_POSTING_RE = re.compile(r"/job-category/|/category/|/tag/|/blog/|/page/\d|/batch/|/jobs/(?:batch|\d{4}-)|/search\b", re.I)
+POSTING_RES = [re.compile(p, re.I) for p in (r"/internship/detail/[^/?#]+", r"unstop\.com/(?:internships|jobs)/[^/?#]+-\d{5,}",
+                                             r"/job/[^/?#]+", r"/careers?/[^?#]*\d{4,}")]
+JOBS_SLUG_RE = re.compile(r"/jobs/([^/?#]+)", re.I)
+
+
+def next_queries(spec, prompt, used, n=MAX_SEARCH):
+    """The next ``n`` web searches for this task that were not run before, built from the rule and the sites it names."""
+    low = prompt.lower()
+    sites = list(DEFAULT_SITES) + [d for k, d in tasks.SITES.items() if k in low and k not in NO_SCRAPE and d not in DEFAULT_SITES]
+    noun = "internship" if spec.kind == "internship" else "job opening"
+    word = "intern" if spec.kind == "internship" else "job"
+    out = []
+    for y in sorted(spec.years) or [""]:
+        out += [f'"{y} batch" {word} stipend site:{s}'.replace('"" ', "") for s in sites]
+        out += [f'"graduating in {y}" software {word} India stipend', f'"{y} batch" {noun} careers', f'"batch of {y}" engineering {noun} stipend per month',
+                f'"{y} passout" {noun} stipend', f'"takes batch" {y} {word} site:talentd.in', f'"{y} graduates" {noun} salary per month']
+        out += [f'"{y} batch" {r} {word} stipend per month' for r in ("software", "data science", "embedded", "machine learning", "electronics")]
+    done = {u.lower() for u in used}
+    fresh = []
+    for q in out:
+        if q.lower() not in done and q not in fresh:
+            fresh.append(q)
+    return fresh[:n]
+
+
+def is_posting_url(url):
+    """True for the address of ONE posting; false for category, batch-list, search and blog pages (job 20 opened such a list 120 times)."""
+    if NOT_POSTING_RE.search(url):
+        return False
+    m = JOBS_SLUG_RE.search(url)
+    if m and m.group(1).count("-") >= 3 and not CATEGORY_RE.search(m.group(1)):
+        return True
+    return any(rx.search(url) for rx in POSTING_RES)
+
+
+def ddgs_urls(query):
+    """Result addresses for a search, through the toolbox's web_search (which retries a dropped connection)."""
+    from .tools import Toolbox
+    return re.findall(r"(?m)^(https?://\S+)$", Toolbox(tasks.folder()).web_search(query))
+
+
+def lazy_parallel(fn, items, workers=6):
+    """Like parallel, but results come out one by one as they are ready (in order), and stopping early does not wait."""
+    ex = ThreadPoolExecutor(workers)
+
+    def safe(x):
+        try:
+            return fn(x)
+        except Exception:  # noqa: BLE001
+            return None
+    try:
+        yield from ex.map(safe, items)
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
+MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def internshala_posting(page, url, spec):
+    """Internshala's detail page has no JobPosting data and its card class names change, so read the labelled lines:
+    Stipend, Duration, APPLY BY. It never states a batch, so the year only counts if the text says it."""
+    visible = html_to_text(page)
+    pay = re.search(r"Stipend\s*\n\s*(₹[^\n]{1,40})", visible)
+    title = re.search(r"(?is)<title[^>]*>\s*(.*?)\s+at\s+(.*?)\s*(?:\||-\s*Internshala)?\s*</title>", page)
+    if not (pay and title):
+        return []
+    by = re.search(r"APPLY BY\s*\n\s*(\d{1,2})\s+(\w{3})\w*'?\s*(\d{2})", visible)
+    deadline = f"20{by.group(3)}-{MONTHS.get(by.group(2).lower()[:3], 1):02d}-{int(by.group(1)):02d}" if by else None
+    field_after = lambda label: (re.search(label + r"\s*\n\s*([^\n]+)", visible) or [None, ""])[1].strip()
+    years = batch_years(visible)
+    return [candidate(spec, "internshala", url, monthly=monthly_inr(pay.group(1)), years=years, deadline=deadline,
+                      evidence=next((ln.strip()[:120] for ln in visible.splitlines() if batch_years(ln)), ""), text=title.group(1) + " " + visible[:3000],
+                      role=title.group(1).strip(), company=title.group(2).strip(), stipend=pay.group(1), duration=field_after("Duration"),
+                      location=(re.search(r"([^\n]+)\n\s*Start Date", visible) or [None, ""])[1].strip(),
+                      eligibility=f"Batch {', '.join(sorted(years))}" if years else "Batch not stated")]
+
+
+# The model reads one page and fills this form. Checked on Ollama 0.40 with forge-open on 2026-10-30: both the native /api/chat
+# `format` and the OpenAI-compatible `response_format: json_schema` return the schema's JSON. The compatible route is used because
+# the native one needs num_ctx in `options`, and a num_ctx different from the server's makes Ollama reload the model (252 s).
+STR = {"type": ["string", "null"]}
+EXTRACT_SCHEMA = {"type": "object", "additionalProperties": False,
+                  "properties": {k: STR for k in ("company", "role", "location", "stipend_text", "duration", "degrees", "skills", "deadline")},
+                  "required": ["company", "role", "location", "stipend_text", "duration", "degrees", "skills", "deadline"]}
+EXTRACT_SYSTEM = ("You read ONE job or internship posting and copy facts from it into JSON. Copy the words exactly as the page writes "
+                  "them (stipend_text is the pay as written, for example '₹50K a month'; deadline is YYYY-MM-DD). Use null for anything "
+                  "the page does not state. Never guess.")
+PAY_WORD_RE = re.compile(r"stipend|salary|ctc|compensation|₹|\brs\.?\s*\d|\binr\b|\blpa\b", re.I)
+
+
+def trim_page(text, limit=4000):
+    """At most ``limit`` characters: the start, plus the stretches around the first mention of pay and of the batch."""
+    text = re.sub(r"\s*\n\s*", "\n", text).strip()
+    if len(text) <= limit:
+        return text
+    parts, used = [text[:limit // 4]], limit // 4
+    for rx in (PAY_WORD_RE, re.compile(r"batch|graduat|pass-?out|class of", re.I)):
+        m = rx.search(text, limit // 4)
+        if m:
+            start = max(limit // 4, m.start() - 300)
+            parts.append(text[start:start + limit * 3 // 8])
+            used += limit * 3 // 8
+    return "\n...\n".join(parts)[:limit]
+
+
+def looks_promising(text, spec):
+    """A cheap look before spending a model call: the batch year is stated by a phrase and the page talks about pay."""
+    return bool(PAY_WORD_RE.search(text)) and (not spec.years or bool(spec.years & batch_years(text)))
+
+
+def llm_ask(llm):
+    """ask(page_text) -> the model's JSON text, through the governor (so it waits for games and low RAM like every other reply)."""
+    import httpx
+    gov = getattr(llm, "governor", None)
+
+    def ask(page_text):
+        while gov and (reason := gov.busy_reason()):
+            if getattr(llm, "on_pause", None):
+                llm.on_pause(reason)
+            llm.waited = getattr(llm, "waited", 0.0) + gov.wait_for_room(reason)
+        url, model = (gov.url, gov.model) if gov else (llm.base_url, llm.model)
+        r = httpx.post(f"{url.rstrip('/')}/chat/completions", timeout=600, json={
+            "model": model, "temperature": 0, "max_tokens": 400, "stream": False,
+            "messages": [{"role": "system", "content": EXTRACT_SYSTEM}, {"role": "user", "content": page_text}],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "posting", "schema": EXTRACT_SCHEMA, "strict": True}},
+            "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none"})
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"]
+    return ask
+
+
+def extract_candidate(visible, url, spec, ask, source="search"):
+    """One model call on one page. Anything off (not JSON, no role or company, no pay figure, a stipend text that is not on the
+    page) drops the page: the call is never retried."""
+    try:
+        data = json.loads(ask(trim_page(visible)))
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(data, dict) or not (data.get("role") and data.get("company")):
+        return None
+    pay = str(data.get("stipend_text") or "")
+    flat = lambda s: re.sub(r"\s+", " ", s).lower()
+    monthly = monthly_inr(pay)
+    if monthly is None or flat(pay) not in flat(visible):
+        return None
+    years, deadline = batch_years(visible), data.get("deadline")
+    return candidate(spec, source, url, monthly=monthly, years=years, deadline=deadline if re.fullmatch(r"\d{4}-\d\d-\d\d", str(deadline)) else None,
+                     evidence=next((ln.strip()[:120] for ln in visible.splitlines() if batch_years(ln)), ""),
+                     text=" ".join(str(data.get(k) or "") for k in ("degrees", "skills")) + " " + visible[:1500], role=data["role"],
+                     company=data["company"], location=data.get("location"), stipend=pay, duration=data.get("duration"),
+                     eligibility=(f"Batch {', '.join(sorted(years))}" if years else "Batch not stated") + (f"; {data['degrees']}" if data.get("degrees") else ""),
+                     skills=data.get("skills"))
+
+
+def tier2(ctx):
+    """Searches built by code, filtered to single-posting addresses, opened in parallel. A page with JobPosting data (or an
+    Internshala page) is read by code; other pages that pass the cheap look go to the model, at most MAX_EXTRACT per round."""
+    used = ctx.task.setdefault("harvest_queries", [])
+    queries = next_queries(ctx.spec, ctx.task["prompt"], used)
+    if not queries:
+        ctx.note("tier 2: every search for this task has been run before")
+        return
+    used += queries
+    tasks.stats_of(ctx.task)["searches"] += len(queries)
+    urls = []
+    for found in parallel(ctx.search, queries, workers=PER_DOMAIN):
+        urls += [u for u in found or [] if is_posting_url(u) and norm_url(u) not in ctx.seen and u not in urls]
+    ctx.note(f"tier 2: {len(queries)} searches, {len(urls)} posting pages")
+    later = []
+    for item in lazy_parallel(lambda u: (u, ctx.fetch(u)), urls):
+        if not item:
+            continue
+        url, page = item
+        found = jsonld_posting(page, url, ctx.spec, "search") or (internshala_posting(page, url, ctx.spec) if "internshala.com/internship/detail" in url else [])
+        if found:
+            yield from found
+            continue
+        visible = html_to_text(page)
+        if len(visible) < 80:
+            ctx.js_pages.append(url)                 # drawn by JavaScript: tier 3 renders it
+        elif looks_promising(visible, ctx.spec):
+            later.append((url, visible))
+    if not ctx.ask:
+        ctx.note(f"tier 2: {len(later)} pages need the model, which is not available here")
+        return
+    for url, visible in later[:MAX_EXTRACT]:
+        ctx.note(f"tier 2: asking the model about {url}")
+        c = extract_candidate(visible, url, ctx.spec, ctx.ask)
+        if c:
+            yield c
+
+
 # ---------------------------------------------------------------- a round
 MAX_NEAR, SHOW_NEAR = 30, 5          # near-misses kept in the task / shown in the report
 RETRY_LATER = "did not open"         # a link that failed to open is not a verdict on the posting
@@ -369,14 +567,18 @@ RETRY_LATER = "did not open"         # a link that failed to open is not a verdi
 
 @dataclass
 class Ctx:
-    """What a stage (one tier of sources) gets: the rule, the fetcher, what is already judged, the log, the time left."""
+    """What a stage (one tier of sources) gets: the rule, the fetcher, what is already judged, the log, the time left, the
+    task, a web search, and ``ask`` (the model, or None). ``js_pages`` collects pages that only a browser can read."""
     spec: Spec
     fetch: object
     seen: set
     note: object
     left: object                     # () -> seconds of budget left
-    llm: object = None
+    task: dict = None
+    search: object = None
+    ask: object = None
     today: object = None
+    js_pages: list = field(default_factory=list)
 
 
 def tier1(ctx):
@@ -409,7 +611,7 @@ def tier1(ctx):
             yield c
 
 
-STAGES = [tier1]
+STAGES = [tier1, tier2]
 
 
 def closeness(c, spec):
@@ -442,7 +644,7 @@ def report_near_misses(task, results_dir, log, seconds):
 
 
 def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=time.monotonic, today=None,
-              between=lambda: None, check=None, stages=None):
+              between=lambda: None, check=None, stages=None, search=None, ask=None):
     """One round of a repeating posting hunt: read the sources, judge every new candidate by the rules, file the first that
     passes (one per round, as the agent path does) or report the closest misses when the budget runs out. ``between`` is
     called before each candidate (it raises to cancel or step aside); ``check`` is the final test (tasks.content_problem)."""
@@ -452,7 +654,7 @@ def run_round(task, results_dir, log, llm=None, budget_s=600, fetch=None, clock=
     started, pages0 = clock(), fetch.pages
     fetch.stop.clear()
     seen = set(task.get("harvest_seen", [])) | {norm_url(u) for u in task.get("links", [])}
-    ctx = Ctx(spec, fetch, seen, log, lambda: budget_s - (clock() - started), llm, today)
+    ctx = Ctx(spec, fetch, seen, log, lambda: budget_s - (clock() - started), task, search or ddgs_urls, ask or (llm_ask(llm) if llm else None), today)
     log(f"harvest round {stats['rounds']} (budget {budget_s} s)")
     filed, out_of_time = None, False
     try:

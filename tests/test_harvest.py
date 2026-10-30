@@ -263,6 +263,7 @@ def run(task, tmp, **kw):
     kw.setdefault("fetch", harvest.Fetcher(get=web()))
     kw.setdefault("today", TODAY)
     kw.setdefault("check", lambda t, a, d: "")
+    kw.setdefault("search", lambda q: [])                  # tier 2 never touches the real web in a test
     filed = harvest.run_round(task, tmp / "results", lines.append, **kw)
     return filed, lines
 
@@ -352,3 +353,158 @@ def test_the_real_final_check_passes_google_and_catches_a_wrong_figure(home, mon
     other["prompt"] = JOB20.replace("as interns", "as other")        # a different sheet from the first one's
     filed, lines = run(other, home, check=tasks.content_problem)
     assert filed is None and any("does not show the stipend" in r["why"] for r in other["near_misses"].values())
+
+
+# ---------------------------------------------------------------- step 5: tier 2 + the model as a form-filler
+def test_queries_are_never_repeated_across_rounds_and_follow_the_prompt():
+    used, seen_all = [], []
+    while True:
+        qs = harvest.next_queries(SPEC, JOB20, used)
+        if not qs:
+            break
+        assert len(qs) <= harvest.MAX_SEARCH and not set(qs) & set(seen_all)
+        used += qs
+        seen_all += qs
+    assert len(seen_all) == len(set(seen_all)) > 12
+    assert '"2028 batch" intern stipend site:talentd.in' in seen_all and any("site:wellfound.com" in q for q in seen_all)   # named in the prompt
+    assert not any("linkedin" in q or "indeed" in q for q in seen_all)
+    assert harvest.next_queries(SPEC, JOB20, [q.upper() for q in seen_all]) == []                                           # case does not matter
+
+
+@pytest.mark.parametrize("url,ok", [
+    ("https://www.talentd.in/jobs/google-bengaluru-hiring-ux-design-intern-summer-2027-internship", True),
+    ("https://internshala.com/internship/detail/administration-internship-in-multiple-locations-at-pixels-density1791368283", True),
+    ("https://unstop.com/internships/vlsi-design-internship-orbits-technologies-1783788", True),
+    ("https://boards.example.com/job/12345-firmware-intern", True),
+    ("https://acme.example/careers/open-roles/intern-2028-4471", True),
+    ("https://thejobcompany.co.in/job-category/batch/2028", False),
+    ("https://www.talentd.in/jobs/2028-batch", False), ("https://www.talentd.in/jobs/design-jobs", False),
+    ("https://www.talentd.in/jobs/internships", False), ("https://www.talentd.in/jobs/jobs-in-pune", False),
+    ("https://blog.example.com/blog/best-internships-2028", False), ("https://example.com/jobs/search?q=intern", False)])
+def test_posting_url_filter(url, ok):
+    assert harvest.is_posting_url(url) is ok
+
+
+def test_internshala_page_is_read_by_labelled_lines():
+    (c,) = harvest.internshala_posting(fixture("internshala_detail.html"), "https://internshala.com/internship/detail/x", SPEC)
+    assert (c["Company"], c["Role"], c["Duration"], c["Location"]) == ("Pixels Density", "Administration Internship", "6 Months", "Ahmedabad, Gandhinagar")
+    assert c["_monthly"] == 8000 and c["Stipend"] == "₹ 8,000 - 15,000 /month" and c["_deadline"] == "2026-11-06" and c["_years"] == set()
+    assert harvest.internshala_posting(fixture("no_structure.html"), "u", SPEC) == []
+
+
+PLAIN = ("<html><head><title>Firmware Intern at Acme Robotics</title></head><body><h1>Firmware Intern</h1><p>Acme Robotics, Pune.</p>"
+         "<p>Stipend: ₹60,000 per month</p><p>B.Tech students of the 2028 batch can apply. Apply by 2026-12-01.</p></body></html>")
+
+
+def ask_with(reply, calls=None):
+    def ask(text):
+        if calls is not None:
+            calls.append(text)
+        return reply if isinstance(reply, str) else json.dumps(reply)
+    return ask
+
+
+GOOD = {"company": "Acme Robotics", "role": "Firmware Intern", "location": "Pune", "stipend_text": "₹60,000 per month", "duration": None,
+        "degrees": "B.Tech", "skills": "C, RTOS", "deadline": "2026-12-01"}
+
+
+def test_extract_candidate_builds_a_candidate_from_the_form():
+    c = harvest.extract_candidate(harvest.html_to_text(PLAIN), "https://acme.example/job/1", SPEC, ask_with(GOOD))
+    assert (c["_monthly"], c["_years"], c["_deadline"], c["Company"], c["Duration"]) == (60000, {"2028"}, "2026-12-01", "Acme Robotics", "Not stated")
+    assert harvest.rule_problem(c, SPEC, TODAY) == ""
+
+
+@pytest.mark.parametrize("reply", [
+    "this is not json", "[1, 2]", {**GOOD, "stipend_text": None}, {**GOOD, "stipend_text": "Competitive"},
+    {**GOOD, "stipend_text": "₹90,000 per month"}, {**GOOD, "role": None}, {**GOOD, "company": ""}])
+def test_junk_from_the_model_drops_the_page(reply):
+    assert harvest.extract_candidate(harvest.html_to_text(PLAIN), "u", SPEC, ask_with(reply)) is None
+
+
+def test_a_model_that_raises_drops_the_page_without_retrying():
+    calls = []
+
+    def ask(text):
+        calls.append(1)
+        raise OSError("server gone")
+    assert harvest.extract_candidate("Stipend ₹60,000 per month 2028 batch", "u", SPEC, ask) is None and len(calls) == 1
+
+
+def test_trim_page_keeps_the_pay_and_the_batch_inside_the_limit():
+    text = "intro " * 700 + "Stipend is ₹75,000 per month. " + "filler " * 700 + "Open to the 2028 batch. " + "end " * 400
+    out = harvest.trim_page(text)
+    assert len(out) <= 4000 and "₹75,000" in out and "2028 batch" in out and out.startswith("intro")
+    assert harvest.trim_page("short") == "short"
+
+
+def test_llm_ask_waits_for_the_governor_then_posts_a_json_schema_form(monkeypatch):
+    sent = {}
+
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": "{}"}}]}
+    monkeypatch.setattr("httpx.post", lambda url, **kw: sent.update(url=url, **kw) or Reply())
+
+    class Gov:
+        url, model, reasons, waits = "http://x:11434/v1", "forge-open", ["a game is running", None], []
+
+        def busy_reason(self):
+            return self.reasons.pop(0) if self.reasons else None
+
+        def wait_for_room(self, reason):
+            self.waits.append(reason)
+            return 7.0
+    llm = type("L", (), {"governor": Gov(), "waited": 0.0, "on_pause": None})()
+    assert harvest.llm_ask(llm)("page text") == "{}"
+    assert llm.governor.waits == ["a game is running"] and llm.waited == 7.0
+    body = sent["json"]
+    assert sent["url"] == "http://x:11434/v1/chat/completions" and body["model"] == "forge-open" and body["temperature"] == 0
+    assert body["response_format"]["type"] == "json_schema" and body["response_format"]["json_schema"]["schema"] is harvest.EXTRACT_SCHEMA
+    assert body["messages"][1]["content"] == "page text" and "options" not in body                 # no num_ctx: it would reload the model
+
+
+def search_for(urls, log=None):
+    def search(query):
+        if log is not None:
+            log.append(query)
+        return urls
+    return search
+
+
+def web_for(pages):
+    """A get() serving {url-part: html}; a url that is not listed fails."""
+    return fake_web(**pages)
+
+
+def test_tier2_reads_pages_by_code_first_and_asks_the_model_at_most_three_times():
+    google = "https://www.talentd.in/jobs/google-bengaluru-hiring-ux-design-intern-summer-2027-internship"
+    plain = [f"https://boards.example.com/job/{i}-firmware-intern" for i in range(5)]
+    listing = "https://thejobcompany.co.in/job-category/batch/2028"
+    pages = {"google-bengaluru": fixture("talentd_google_ux.html"), "boards.example.com": PLAIN}
+    asked, opened = [], []
+    fetch = harvest.Fetcher(get=lambda u: opened.append(u) or web_for(pages)(u))
+    ctx = harvest.Ctx(SPEC, fetch, set(), lambda m: None, lambda: 600, new_task(), search_for([google, listing, *plain]), ask_with(GOOD, asked), TODAY)
+    got = list(harvest.tier2(ctx))
+    assert [c["_source"] for c in got] == ["search"] * 4 and got[0]["_company"] == "Google"
+    assert len(asked) == harvest.MAX_EXTRACT and listing not in opened
+    assert {c["_company"] for c in got[1:]} == {"Acme Robotics"}
+
+
+def test_tier2_searches_something_new_each_round_and_needs_no_model_to_run():
+    task, ran = new_task(), []
+    for _ in range(2):
+        ctx = harvest.Ctx(SPEC, harvest.Fetcher(get=web_for({})), set(), lambda m: None, lambda: 600, task, search_for([], ran), None, TODAY)
+        assert list(harvest.tier2(ctx)) == []
+    assert len(ran) == len(set(ran)) == 2 * harvest.MAX_SEARCH and tasks.stats_of(task)["searches"] == 2 * harvest.MAX_SEARCH
+
+
+def test_a_round_with_tier2_files_a_match_found_by_search_and_counts_it(home):
+    task = new_task()
+    pages = {"boards.example.com": PLAIN}
+    filed, lines = run(task, home, stages=[harvest.tier2], fetch=harvest.Fetcher(get=web_for(pages)), ask=ask_with(GOOD),
+                       search=search_for(["https://boards.example.com/job/9-firmware-intern"]))
+    assert filed["_company"] == "Acme Robotics" and task["items"] == ["Acme Robotics Firmware Intern"]
+    assert tasks.stats_of(task)["searches"] == harvest.MAX_SEARCH
