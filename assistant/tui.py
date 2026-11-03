@@ -1036,7 +1036,8 @@ def run_worker(args):
     say(f"worker started (pid {os.getpid()}), mode {ui.mode}, model {args.model}")
     try:
         done = tasks.work(lambda: ui.make_agent(background=True), lambda t: ui.hints_for(t)[0], say,
-                          results_dir=default_folder() / "results", once=args.until_empty, idle=ui.governor.unload, ensure=ensure)
+                          results_dir=default_folder() / "results", once=args.until_empty, idle=ui.governor.unload, ensure=ensure,
+                          wa_bases=[ui.workspace, default_folder()])
     except KeyboardInterrupt:
         done = []
     say(f"worker stopped after {len(done)} task(s)")
@@ -1183,7 +1184,7 @@ def main(argv=None):
     ui.banner(server_note="ready" if ok else "")
     from . import gtasks
     from .tools import lookup_key
-    if gtasks.has_credentials(lookup_key):      # the worker looks at your Google Tasks every 20 seconds for  jarvis "..."  requests
+    if gtasks.has_credentials(lookup_key) or lookup_key("WHATSAPP_NUMBER"):      # the worker looks at your Google Tasks (every 20 seconds) and your own WhatsApp chat (every 30) for  jarvis ...  requests
         tasks.start_worker(worker_args(args, ui.llm.model))
     bridge = None
     if not args.no_listen and load_config().get("listen", True):

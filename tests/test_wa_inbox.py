@@ -308,3 +308,154 @@ def test_a_whatsapp_job_asks_in_the_chat_and_a_refusal_is_final(tmp_path, monkey
     confirm = tasks.phone_confirm(None, lambda m: None, wa=True)
     send = {"action": "send", "to": "9000000001", "text": "hi"}
     assert not confirm("whatsapp", send) and not confirm("whatsapp", send) and len(asked) == 1 and asked[0] != "google"
+
+
+# ---------------------------------------------------------------- step 7: the poller
+import time as _time  # noqa: E402
+
+
+class FakePage:
+    def __init__(self):
+        self.raw = []
+
+    def evaluate(self, js, arg):
+        return list(self.raw)
+
+
+class FakeBrowser:
+    made = []
+
+    def __init__(self, number, page=None):
+        self.number, self.page, self.opened, self.closed = number, page or FakePage(), _time.time(), False
+        FakeBrowser.made.append(self)
+
+    def close(self):
+        self.closed = True
+
+
+def poller(tmp_path, monkeypatch, page=None, **kw):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    from assistant import desktop, voice
+    monkeypatch.setattr(desktop, "power", lambda what: "Locked the PC.")
+    monkeypatch.setattr(voice, "running_pid", lambda: None)
+    sent, said = [], []
+    monkeypatch.setattr(whatsapp, "send_here", lambda pg, text, files=(), name=None: sent.append((text, list(files))) or "Sent the message to Me.")
+    FakeBrowser.made = []
+    page = page or FakePage()
+    p = wa_inbox.Poller("9000000002", said.append, make_browser=lambda n: FakeBrowser(n, page), sleep=lambda s: None,
+                        free_mb=kw.pop("free_mb", lambda: 8000), **kw)
+    return p, page, sent, said
+
+
+def stamp():
+    return _time.strftime("[%H:%M, %d/%m/%Y] Me:")
+
+
+def test_one_look_reads_queues_and_answers_and_the_first_look_runs_nothing(tmp_path, monkeypatch):
+    p, page, sent, said = poller(tmp_path, monkeypatch)
+    page.raw = [["true_old", stamp(), "jarvis lock my pc"]]
+    assert p.tick() == "ok" and tasks.all_tasks() == [] and sent == []          # the first look only notes what is there
+    page.raw += [["true_new", stamp(), "jarvis lock my pc"], ["true_mine", stamp(), ROBOT + " hello"]]
+    assert p.tick() == "ok"
+    [task] = tasks.all_tasks()
+    assert task["status"] == "done" and task["wa"]["msg_id"] == "true_new" and sent == [(ROBOT + " ✅ lock my pc\n\nLocked the PC.", [])]
+    assert wa_inbox.pending() == [] and len(FakeBrowser.made) == 1               # one browser, kept open between looks
+    page.raw += [["true_mine2", stamp(), sent[0][0]]]                            # Jarvis's own reply shows up in the chat
+    p.tick()
+    assert len(tasks.all_tasks()) == 1 and len(sent) == 1
+
+
+def test_a_failed_send_stays_in_the_outbox_in_order(tmp_path, monkeypatch):
+    p, page, sent, said = poller(tmp_path, monkeypatch)
+    wa_inbox.mark_seen([])
+    first, second = wa_inbox.queue_message("one"), wa_inbox.queue_message("two")
+    monkeypatch.setattr(whatsapp, "send_here", lambda *a, **k: "Nothing was confirmed as sent to Me.")
+    p.tick()
+    assert wa_inbox.pending() == [first, second] and any("will retry" in s for s in said)
+
+
+def test_the_poller_lets_go_when_another_whatsapp_action_wants_the_browser(tmp_path, monkeypatch):
+    p, page, sent, said = poller(tmp_path, monkeypatch)
+    wa_inbox.mark_seen([])
+    p.tick()
+    browser = FakeBrowser.made[0]
+    whatsapp.want_path().write_text("1")
+    assert p.tick() == "yielded" and browser.closed and p.browser is None
+    waits = []
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 3:
+            whatsapp.want_path().unlink()                                      # the caller finished
+    p.sleep = sleep
+    ticks = []
+    p.run(stop=lambda: len(ticks) >= 2 or ticks.append(1))                     # one yielded round, then one real look
+    assert len(waits) >= 3 and len(FakeBrowser.made) == 2                      # it waited for the file to go, then reopened
+
+
+def test_an_error_does_not_stop_the_poller_and_a_lost_login_backs_off_quietly(tmp_path, monkeypatch):
+    p, page, sent, said = poller(tmp_path, monkeypatch)
+    attempts = []
+
+    def make(n):
+        attempts.append(n)
+        if len(attempts) == 1:
+            raise RuntimeError("chrome crashed")
+        if len(attempts) in (2, 3):
+            raise whatsapp.NotLoggedIn("not linked")
+        return FakeBrowser(n, page)
+    p.make_browser = make
+    rests = []
+    p.rest = rests.append
+    wa_inbox.mark_seen([])
+    n = []
+    p.run(stop=lambda: len(n) >= 4 or n.append(1))
+    assert rests == [wa_inbox.WA_EVERY, wa_inbox.LOGIN_BACKOFF, wa_inbox.LOGIN_BACKOFF, wa_inbox.WA_EVERY]
+    assert any("chrome crashed" in s for s in said) and sum("not linked" in s for s in said) == 1      # the login problem is said once
+
+
+def test_low_memory_closes_the_browser_until_there_is_plenty(tmp_path, monkeypatch):
+    mb = [8000]
+    p, page, sent, said = poller(tmp_path, monkeypatch, free_mb=lambda: mb[0])
+    wa_inbox.mark_seen([])
+    assert p.tick() == "ok"
+    mb[0] = 1000
+    assert p.tick() == "low" and FakeBrowser.made[0].closed
+    mb[0] = 2000
+    assert p.tick() == "low"                                                   # not yet: it needs 2500 to come back
+    mb[0] = 3000
+    assert p.tick() == "ok" and len(FakeBrowser.made) == 2
+
+
+def test_looks_come_faster_while_a_question_waits(tmp_path, monkeypatch):
+    p, *_ = poller(tmp_path, monkeypatch)
+    assert p.interval() == wa_inbox.WA_EVERY == 30
+    wa_inbox.approval_path().write_text("{}")
+    assert p.interval() == wa_inbox.FAST
+
+
+def test_the_worker_starts_the_poller_only_when_a_number_is_saved(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    started = []
+    monkeypatch.setattr(wa_inbox, "poll_forever", lambda say, number, bases: started.append((number, [str(b) for b in bases])))
+
+    def run_worker(**kw):
+        def stop(s):
+            raise KeyboardInterrupt
+        try:
+            tasks.work(lambda: None, None, lambda m: None, results_dir=tmp_path / "results", sleep=stop, google_every=0, **kw)
+        except KeyboardInterrupt:
+            pass
+        for t in threading.enumerate():
+            if t is not threading.current_thread():
+                t.join(2)
+    monkeypatch.delenv("WHATSAPP_NUMBER", raising=False)
+    run_worker()
+    assert started == []
+    monkeypatch.setenv("WHATSAPP_NUMBER", "9000000002")
+    run_worker(wa_bases=[tmp_path / "ws"])
+    assert started == [("9000000002", [str(tmp_path / "ws"), str(tmp_path / "results")])]
+    started.clear()
+    tasks.work(lambda: None, None, lambda m: None, once=True, google_every=0)          # a one-off run never polls
+    assert started == []

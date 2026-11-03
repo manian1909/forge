@@ -250,3 +250,151 @@ def rows_from_raw(raw):
 
 def read_rows(page, limit=40):
     return rows_from_raw(page.evaluate(READ_ROWS_JS, [limit, SELECTORS]))
+
+
+# ---------------------------------------------------------------- the poller (wired in by tasks.work)
+RELOAD_S = 6 * 3600       # the browser is reopened now and then so Chrome's memory stays small
+LOW_MB, OK_MB = 1500, 2500    # free RAM below the first closes the browser; it comes back above the second
+LOGIN_BACKOFF = 600       # seconds to wait after "WhatsApp is not linked" before looking again
+FAST = 5                  # seconds between looks while a question waits for your yes
+
+
+def open_self_chat(page, number):
+    """Your own chat. A link to your own number is tried first; if WhatsApp does not open it, the chat-list row marked (You)."""
+    from . import whatsapp
+    try:
+        return whatsapp.open_chat(page, number)
+    except LookupError:
+        rows = page.locator(whatsapp.CHAT_ROW)
+        for i in range(min(rows.count(), 15)):
+            if "(You)" in rows.nth(i).inner_text():
+                rows.nth(i).click()
+                page.wait_for_selector(whatsapp.COMPOSER, timeout=20000)
+                return whatsapp.title(page)
+        raise
+
+
+class Browser:
+    """One headless Chrome on Jarvis's WhatsApp profile with the self chat open. Only the thread that made it may use it."""
+
+    def __init__(self, number, lock_wait=60):
+        from contextlib import ExitStack
+        from playwright.sync_api import sync_playwright
+        from . import whatsapp
+        self.stack = ExitStack()
+        try:
+            self.stack.enter_context(whatsapp.profile_lock(wait=lock_wait))
+            pw = self.stack.enter_context(sync_playwright())
+            ctx, self.page = whatsapp._open(pw, headless=True)
+            self.stack.callback(ctx.close)
+            if not whatsapp._logged_in(self.page, 45):          # never a visible QR window from here: that is a manual step
+                raise whatsapp.NotLoggedIn("WhatsApp is not linked any more. Ask jarvis to read a chat from the terminal "
+                                           "and scan the QR code that appears.")
+            time.sleep(2)
+            whatsapp.dismiss_popups(self.page)
+            open_self_chat(self.page, number)
+        except BaseException:
+            self.stack.close()
+            raise
+        self.opened = time.time()
+
+    def close(self):
+        self.stack.close()
+
+
+class Poller:
+    """Every `every` seconds: read the self chat, queue requests, send what is in the outbox. It keeps its browser open
+    between looks and lets go of it when another WhatsApp action (whatsapp.session) asks, or when RAM runs low."""
+
+    def __init__(self, number, say, bases=(), every=WA_EVERY, make_browser=Browser, sleep=time.sleep, free_mb=None):
+        if free_mb is None:
+            from .governor import free_mb
+        self.number, self.say, self.bases, self.every = number, say, list(bases), every
+        self.make_browser, self.sleep, self.free_mb = make_browser, sleep, free_mb
+        self.browser, self.low, self.said_login = None, False, False
+
+    def interval(self):
+        return FAST if approval_path().exists() else self.every
+
+    def ram_ok(self):
+        mb = self.free_mb()
+        if mb is not None:
+            self.low = mb < (OK_MB if self.low else LOW_MB)
+        return not self.low
+
+    def close(self):
+        browser, self.browser = self.browser, None
+        if browser is not None:
+            try:
+                browser.close()
+            except Exception:  # noqa: BLE001 - Chrome may already be gone; the next tick opens a fresh one
+                pass
+
+    def tick(self):
+        """One look. Returns 'ok', 'yielded' (someone else is using WhatsApp) or 'low' (not enough RAM)."""
+        from . import tasks, whatsapp
+        if whatsapp.someone_wants_it():
+            self.close()
+            return "yielded"
+        if not self.ram_ok():
+            if self.browser is not None:
+                self.say("whatsapp poll: memory is low, browser closed until it frees up")
+            self.close()
+            return "low"
+        if self.browser is not None and time.time() - self.browser.opened > RELOAD_S:
+            self.close()
+        if self.browser is None:
+            self.browser = self.make_browser(self.number)
+            self.said_login = False
+        tasks.sync_whatsapp(self.say, parse_rows(read_rows(self.browser.page)), self.bases)
+        self.send_outbox(self.browser.page)
+        return "ok"
+
+    def send_outbox(self, page):
+        from . import whatsapp
+        for path in pending():
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            files = [Path(f) for f in entry.get("files", []) if Path(f).is_file()]
+            result = whatsapp.send_here(page, entry["text"], files)
+            if result.startswith("Sent") and "Problem:" not in result:
+                path.unlink(missing_ok=True)
+                continue
+            gave_up = failed_attempt(path, result)
+            self.say(f"whatsapp poll: a reply did not go out ({result[:120]})" + ("; given up on it" if gave_up else "; will retry"))
+            break                                                # keep the order: later messages wait for this one
+
+    def rest(self, seconds):
+        from . import whatsapp
+        waited = 0
+        while waited < seconds:
+            self.sleep(2)
+            waited += 2
+            if whatsapp.someone_wants_it():
+                return
+
+    def run(self, stop=lambda: False):
+        """Never ends on its own and never raises: any failure is one line in the log and a retry after the usual wait."""
+        from . import whatsapp
+        while not stop():
+            delay = self.every
+            try:
+                if self.tick() == "yielded":
+                    while whatsapp.someone_wants_it():           # not before they are done, or this would win the lock back
+                        self.sleep(2)
+                    continue
+                delay = self.interval()
+            except whatsapp.NotLoggedIn as e:
+                if not self.said_login:
+                    self.say(f"whatsapp poll: {e}")
+                    self.said_login = True
+                self.close()
+                delay = LOGIN_BACKOFF
+            except Exception as e:  # noqa: BLE001 - a page that changed, Chrome that died, the lock busy: say it and go on
+                self.say(f"whatsapp poll failed: {type(e).__name__}: {str(e).splitlines()[0][:150] if str(e) else ''}")
+                self.close()
+            self.rest(delay)
+        self.close()
+
+
+def poll_forever(say, number, bases=()):
+    Poller(number, say, bases).run()

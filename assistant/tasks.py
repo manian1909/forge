@@ -1088,7 +1088,8 @@ def _google_loop(say, every):
         time.sleep(every)
 
 
-def work(make_agent, hints_for, say, results_dir=None, once=False, idle=None, sleep=time.sleep, ensure=None, google_every=GOOGLE_EVERY):
+def work(make_agent, hints_for, say, results_dir=None, once=False, idle=None, sleep=time.sleep, ensure=None, google_every=GOOGLE_EVERY,
+         wa_bases=()):
     """The standby loop. ``idle()`` is called once when the queue runs dry (the governor unloads the model there)."""
     if not claim_worker():
         say(f"another worker is already running (pid {worker_pid()})")
@@ -1096,6 +1097,13 @@ def work(make_agent, hints_for, say, results_dir=None, once=False, idle=None, sl
     if google_every and not once:
         import threading
         threading.Thread(target=_google_loop, args=(say, google_every), daemon=True).start()
+    if not once:                        # requests typed in your own WhatsApp chat (switched on by  /key WHATSAPP_NUMBER <number>)
+        from .tools import lookup_key
+        if lookup_key("WHATSAPP_NUMBER"):
+            import threading
+            from . import wa_inbox
+            bases = [*wa_bases, *([results_dir] if results_dir else [])]
+            threading.Thread(target=wa_inbox.poll_forever, args=(say, lookup_key("WHATSAPP_NUMBER"), bases), daemon=True).start()
     done, was_busy = [], True
     try:
         while True:
