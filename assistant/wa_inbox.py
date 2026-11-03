@@ -136,6 +136,50 @@ def failed_attempt(path, why=""):
     return False
 
 
+# ---------------------------------------------------------------- approvals
+APPROVAL_WAIT = 600       # seconds a yes/no is waited for; no answer means no
+
+
+def approval_path():
+    return forge_home() / "wa_approval.json"
+
+
+def _read_approval():
+    try:
+        return json.loads(approval_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def ask_approval(summary, details, wait=APPROVAL_WAIT, every=5, sleep=None):
+    """Ask in the chat and wait for  jarvis yes  or  jarvis no  (the poller records it through take_reply). True only on
+    a yes; no answer in time counts as no. One question at a time: an older open one is replaced."""
+    sleep = sleep or time.sleep
+    approval_path().write_text(json.dumps({"asked": time.time(), "answer": None}), encoding="utf-8")
+    queue_message(f"Jarvis asks: {summary}\n{details}\n\nReply  jarvis yes  or  jarvis no  "
+                  f"({wait // 60} minutes; no answer means no).")
+    deadline = time.time() + wait
+    answer = None
+    while answer is None and time.time() < deadline:
+        sleep(every)
+        answer = (_read_approval() or {}).get("answer")
+    approval_path().unlink(missing_ok=True)
+    return bool(answer)
+
+
+def take_reply(reply, sent_at=None):
+    """A yes/no row from the chat. Records it as the answer when a question is open and the reply was not sent before it
+    (messages carry only the minute, so the question's minute counts). True when it was used."""
+    open_q = _read_approval()
+    if not open_q or open_q.get("answer") is not None:
+        return False
+    if sent_at and sent_at < datetime.fromtimestamp(open_q["asked"]).replace(second=0, microsecond=0):
+        return False
+    open_q["answer"] = not NO_RE.match(reply)
+    approval_path().write_text(json.dumps(open_q), encoding="utf-8")
+    return True
+
+
 # ---------------------------------------------------------------- files
 def wants_files(prompt):
     return bool(FILES_RE.search(prompt or ""))

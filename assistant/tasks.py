@@ -725,8 +725,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         governor = getattr(agent.llm, "governor", None)
         if governor is not None:        # also while paused for your apps, or halfway through a reply
             governor.interrupt = urgent
-        if task.get("gtask"):           # asked from the phone: approvals are asked there too
-            agent.confirm = phone_confirm(agent.confirm, log)
+        if task.get("gtask") or task.get("wa"):           # asked from the phone: approvals are asked there too
+            agent.confirm = phone_confirm(agent.confirm, log, wa=bool(task.get("wa")))
         if task.get("regular") and hasattr(agent, "toolbox"):
             why = task.get("skip_why", {})
             agent.toolbox.fetched = set()
@@ -913,9 +913,10 @@ class Yielded(Exception):
 GOOGLE_EVERY = 20        # seconds between looks at the Google Tasks list (about 4,300 calls a day; the free quota is 50,000)
 
 
-def phone_confirm(base, log):
-    """For a request that came from Google Tasks: a call that needs the user's yes (a WhatsApp message) is asked as a
-    Google Task and waits up to 10 minutes for  jarvis "yes". Everything else is decided as before."""
+def phone_confirm(base, log, wa=False):
+    """For a request that came from the phone: a call that needs the user's yes (a WhatsApp message) is asked as a
+    Google Task (or, with ``wa``, in the WhatsApp chat) and waits up to 10 minutes for  jarvis yes. Everything else is
+    decided as before."""
     refused = []
 
     def confirm(name, args):
@@ -925,12 +926,13 @@ def phone_confirm(base, log):
         if refused:                     # you said no: the model trying again does not ask again
             log("already refused in this job; not asking again")
             return False
-        from . import gtasks
+        from . import gtasks, wa_inbox
         from .whatsapp import describe_send
         details = describe_send(args)
-        log(f"asking for approval on Google Tasks: {details.splitlines()[0]}")
+        log(f"asking for approval on {'WhatsApp' if wa else 'Google Tasks'}: {details.splitlines()[0]}")
         try:
-            ok = gtasks.ask_approval(lookup_key, f"send on WhatsApp {details.splitlines()[0]}", details)
+            summary = f"send on WhatsApp {details.splitlines()[0]}"
+            ok = wa_inbox.ask_approval(summary, details) if wa else gtasks.ask_approval(lookup_key, summary, details)
         except Exception as e:  # noqa: BLE001 - offline: no approval, so nothing is sent
             log(f"could not ask for approval ({type(e).__name__}: {str(e)[:100]}); not sending")
             return False
@@ -1029,7 +1031,10 @@ def sync_whatsapp(say, rows, bases=()):
     for r in rows:
         if r["id"] in seen:
             continue
-        if r["kind"] == "stale":
+        if r["kind"] == "reply":           # a yes or no: it answers an open question, otherwise it is nothing (never a job)
+            used = wa_inbox.take_reply(r["prompt"], wa_inbox.when_of(r["when"]))
+            say(f"whatsapp -> {'answer to a question' if used else 'a reply with no open question, ignored'}: {r['prompt'][:20]}")
+        elif r["kind"] == "stale":
             wa_inbox.queue_message(wa_inbox.skip_message(r))
             say(f"whatsapp -> skipped an old request: {r['prompt'][:80]}")
         elif r["kind"] == "request":

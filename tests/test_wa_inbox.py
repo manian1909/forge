@@ -257,3 +257,54 @@ def test_a_failed_job_and_a_missing_file_are_said_plainly(tmp_path, monkeypatch)
     task = {"id": "t2", "prompt": "make an excel and send me the file", "status": "failed", "answer": "No tool was used.", "messages": []}
     text, files = tasks.wa_reply(task, [])
     assert text.startswith("❌ make an excel") and "No file was found to send." in text and files == []
+
+
+# ---------------------------------------------------------------- step 6: approvals in the chat
+def answer_later(tmp_path, monkeypatch, reply, when=None, wait=600):
+    """ask_approval, with `reply` arriving in the chat on its second wait (stamped with this minute unless `when` says)."""
+    import time
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    wa_inbox.mark_seen([])
+    waits = []
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 2:
+            stamp = when or time.strftime("[%H:%M, %d/%m/%Y] Me:")        # taken now: after the question was asked
+            rows = wa_inbox.parse_rows([{"id": "true_r", "text": reply, "when": stamp}], NOW)
+            tasks.sync_whatsapp(lambda m: None, rows)
+    ok = wa_inbox.ask_approval("send on WhatsApp to: x", "to: x\n\nhi", wait=wait, sleep=sleep)
+    return ok, waits
+
+
+def test_a_yes_in_the_chat_approves_and_a_no_refuses(tmp_path, monkeypatch):
+    ok, waits = answer_later(tmp_path, monkeypatch, "jarvis yes")
+    assert ok and len(waits) == 2 and not wa_inbox.approval_path().exists() and tasks.all_tasks() == []
+    asked = outbox(tmp_path)[0]["text"]
+    assert asked.startswith(f"{ROBOT} Jarvis asks: send on WhatsApp") and "jarvis yes  or  jarvis no" in asked
+    assert not answer_later(tmp_path / "b", monkeypatch, 'Jarvis "no"')[0]
+
+
+def test_no_answer_means_no_and_a_stray_reply_is_not_a_job(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    assert not wa_inbox.ask_approval("send", "to: x", wait=0, sleep=lambda s: None)
+    wa_inbox.mark_seen([])
+    stray = wa_inbox.parse_rows([row("jarvis yes", id="true_s")], NOW)
+    tasks.sync_whatsapp(lambda m: None, stray)
+    assert tasks.all_tasks() == [] and not wa_inbox.take_reply("yes")
+
+
+def test_a_yes_sent_before_the_question_does_not_count(tmp_path, monkeypatch):
+    ok, _ = answer_later(tmp_path, monkeypatch, "jarvis yes", when="[00:01, 25/10/2020] Me:", wait=0.3)
+    assert not ok                                           # the 2020 'yes' is older than the question: the wait ran out unanswered
+
+
+def test_a_whatsapp_job_asks_in_the_chat_and_a_refusal_is_final(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    asked = []
+    monkeypatch.setattr(wa_inbox, "ask_approval", lambda *a, **k: asked.append(a) or False)
+    from assistant import gtasks
+    monkeypatch.setattr(gtasks, "ask_approval", lambda *a, **k: asked.append("google") or True)
+    confirm = tasks.phone_confirm(None, lambda m: None, wa=True)
+    send = {"action": "send", "to": "9000000001", "text": "hi"}
+    assert not confirm("whatsapp", send) and not confirm("whatsapp", send) and len(asked) == 1 and asked[0] != "google"
