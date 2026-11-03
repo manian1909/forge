@@ -90,10 +90,36 @@ def dismiss_popups(page):
         time.sleep(1)
 
 
+def want_path():
+    return forge_home() / "whatsapp.want"
+
+
+@contextmanager
+def wanting():
+    """Tell the inbox poller (which keeps the browser open) to let go while this caller works."""
+    want_path().write_text(str(time.time()))
+    try:
+        yield
+    finally:
+        want_path().unlink(missing_ok=True)
+
+
+def someone_wants_it(stale=900):
+    """True while another caller waits for the browser. A file older than 15 minutes is a crashed caller's: removed."""
+    try:
+        age = time.time() - want_path().stat().st_mtime
+    except OSError:
+        return False
+    if age > stale:
+        want_path().unlink(missing_ok=True)
+        return False
+    return True
+
+
 def session(fn):
     """Run fn(page) in a logged-in WhatsApp Web. Opens a visible window for the QR code when there is no login yet."""
     from playwright.sync_api import sync_playwright
-    with profile_lock(), sync_playwright() as p:
+    with wanting(), profile_lock(), sync_playwright() as p:
         ctx, page = _open(p, headless=True)
         try:
             if not _logged_in(page, 45):
@@ -270,6 +296,12 @@ def send(page, to, text=None, files=()):
     name = open_chat(page, to)
     if not phone_number(to) and not same_name(name, to):     # a number opens that number's chat; a name must match
         raise LookupError(f"the chat that opened is {name!r}, not {to!r}; nothing was sent")
+    return send_here(page, text, files, name)
+
+
+def send_here(page, text=None, files=(), name=None):
+    """Send into the chat that is already open (the inbox poller never navigates away from its chat)."""
+    name = name or title(page)
     done, problems = [], []
     if files:
         st = attach(page, files)
