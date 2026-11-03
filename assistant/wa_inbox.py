@@ -183,3 +183,26 @@ def pick_files(task, bases=()):
                 kept.append(cand)
             break
     return kept, left_out
+
+
+# ---------------------------------------------------------------- reading the open chat
+# Unconfirmed until scripts/wa_dump.py has been run on the live page (PLAN_WHATSAPP_INBOX.md, step 1): fix them here only.
+SELECTORS = {"row": "#main [data-id]", "header": "[data-pre-plain-text]", "text": "span.selectable-text",
+             "more": "[role='button']"}
+READ_ROWS_JS = r"""([n, sel]) => [...document.querySelectorAll(sel.row)].slice(-n).map(e => {
+    const more = [...e.querySelectorAll(sel.more)].find(b => /^read more$/i.test((b.innerText || '').trim()));
+    if (more) more.click();
+    const h = e.querySelector(sel.header);
+    const box = h || e;
+    const text = [...box.querySelectorAll(sel.text)].map(s => s.innerText).join('\n');
+    return [e.getAttribute('data-id') || '', h ? h.getAttribute('data-pre-plain-text') : '', text];
+})"""
+
+
+def rows_from_raw(raw):
+    """[[id, header, text], ...] from the page -> the dicts parse_rows takes. Rows with no text (files, stickers) are dropped."""
+    return [{"id": i, "when": (h or "").strip(), "text": (t or "").strip()} for i, h, t in raw if i and (t or "").strip()]
+
+
+def read_rows(page, limit=40):
+    return rows_from_raw(page.evaluate(READ_ROWS_JS, [limit, SELECTORS]))

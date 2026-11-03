@@ -154,3 +154,24 @@ def test_files_go_only_when_asked_for_and_never_secrets(tmp_path, monkeypatch):
     assert sorted(f.name for f in files) == ["fruits.xlsx", "notes.pdf"] and left_out == 2
     assert wa_inbox.pick_files({**task, "prompt": "what is 2+2"}, bases=[work]) == ([], 0)
     assert wa_inbox.pick_files({"prompt": "send me the file", "answer": "nothing", "messages": []}) == ([], 0)
+
+
+# ---------------------------------------------------------------- step 4: reading the page
+def test_raw_page_rows_become_message_dicts_and_media_is_dropped():
+    raw = [["true_AAA", "[10:32, 25/10/2026] Me: ", " jarvis lock my pc "], ["true_BBB", "", ""], ["", "x", "no id"],
+           ["false_CCC", None, "hello"]]
+    assert wa_inbox.rows_from_raw(raw) == [{"id": "true_AAA", "when": "[10:32, 25/10/2026] Me:", "text": "jarvis lock my pc"},
+                                           {"id": "false_CCC", "when": "", "text": "hello"}]
+
+
+def test_read_rows_asks_the_page_with_the_selectors():
+    class Page:
+        def evaluate(self, js, arg):
+            self.arg = arg
+            return [["true_1", "[1:00, 1/1/2026] Me:", "jarvis hi"]]
+    page = Page()
+    assert wa_inbox.read_rows(page, 5)[0]["text"] == "jarvis hi" and page.arg == [5, wa_inbox.SELECTORS]
+
+
+def test_the_page_script_keeps_its_newline_escape():
+    assert "join('" + chr(92) + "n')" in wa_inbox.READ_ROWS_JS         # a real newline inside a JS string is a syntax error
