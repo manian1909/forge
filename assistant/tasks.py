@@ -1013,6 +1013,67 @@ def sync_google(say):
             say(f"google task <- answer for {task['id']} delivered and the request ticked off")
 
 
+WA_ANSWER_CHARS = 3500   # a longer answer is cut in the chat and sent whole as a file
+
+
+def sync_whatsapp(say, rows, bases=()):
+    """One pass over the self chat's parsed rows (wa_inbox.parse_rows): queue each new  jarvis ...  request and tell the chat,
+    then hand finished answers (and the files they asked for) to the outbox. The first ever pass only notes what is
+    already there, so old messages never run."""
+    from . import wa_inbox
+    seen = wa_inbox.load_seen()
+    if seen is None:
+        wa_inbox.mark_seen([r["id"] for r in rows])
+        say(f"whatsapp -> first look at the chat: {len(rows)} old messages noted, none run")
+        return
+    for r in rows:
+        if r["id"] in seen:
+            continue
+        if r["kind"] == "stale":
+            wa_inbox.queue_message(wa_inbox.skip_message(r))
+            say(f"whatsapp -> skipped an old request: {r['prompt'][:80]}")
+        elif r["kind"] == "request":
+            task = add(r["prompt"])
+            task["wa"] = {"msg_id": r["id"]}
+            save(task)
+            wa_inbox.mark_seen([r["id"]])      # after the task is on disk: a crash in between repeats the job, never loses it
+            say(f"whatsapp -> queued {task['id']}: {r['prompt'][:80]}")
+            if not try_quick(task, say):       # a simple command runs now and its answer goes out with the others below
+                wa_inbox.queue_message(f"Queued as job {len(all_tasks())}: {r['prompt'][:80]}")
+        wa_inbox.mark_seen([r["id"]])
+    for task in all_tasks():
+        if task.get("wa") and task["status"] in ("done", "failed") and not task.get("delivered"):
+            text, files = wa_reply(task, bases)
+            wa_inbox.queue_message(text, files)
+            task["delivered"] = True
+            save(task)
+            say(f"whatsapp <- answer for {task['id']} queued")
+
+
+def wa_reply(task, bases=()):
+    """(text, files) for a finished job: the answer, cut when long, and the files the request asked for."""
+    from . import wa_inbox
+    ok = task["status"] == "done"
+    answer = (task.get("answer") or "(no answer)").strip()
+    files, left_out = wa_inbox.pick_files(task, bases)
+    if len(answer) > WA_ANSWER_CHARS:
+        whole = Path(task["result_file"]) if task.get("result_file") and Path(task["result_file"]).is_file() else None
+        if whole is None and bases:
+            whole = Path(bases[0]) / f"{task['id']}-answer.md"
+            whole.parent.mkdir(parents=True, exist_ok=True)
+            whole.write_text(answer, encoding="utf-8")
+        answer = answer[:WA_ANSWER_CHARS] + ("\n... (the full answer is attached)" if whole else "\n... (cut)")
+        files = files + [whole] if whole else files
+    notes = []
+    if wa_inbox.wants_files(task.get("prompt")):
+        if not files:
+            notes.append("No file was found to send.")
+        elif left_out:
+            notes.append(f"{left_out} file{'s' if left_out > 1 else ''} left out (too big, too many, or private).")
+    head = f"{'✅' if ok else '❌'} {task['prompt'][:60]}"
+    return "\n\n".join([head, answer, *notes]), files
+
+
 def _google_loop(say, every):
     while True:
         try:

@@ -175,3 +175,85 @@ def test_read_rows_asks_the_page_with_the_selectors():
 
 def test_the_page_script_keeps_its_newline_escape():
     assert "join('" + chr(92) + "n')" in wa_inbox.READ_ROWS_JS         # a real newline inside a JS string is a syntax error
+
+
+# ---------------------------------------------------------------- step 5: requests become jobs, answers go back
+from assistant import tasks  # noqa: E402
+
+ROBOT = "\U0001F916"
+
+
+def chat(tmp_path, monkeypatch, *texts, baseline=True):
+    """Run one pass over a chat that holds these messages (newest last). Returns (say lines, rows)."""
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    from assistant import desktop, voice
+    monkeypatch.setattr(desktop, "power", lambda what: "Locked the PC.")           # never lock the real PC
+    monkeypatch.setattr(voice, "running_pid", lambda: None)
+    if baseline:
+        wa_inbox.mark_seen([])
+    rows = wa_inbox.parse_rows([row(t, id=f"true_{i}") for i, t in enumerate(texts)], NOW)
+    said = []
+    tasks.sync_whatsapp(said.append, rows)
+    return said, rows
+
+
+def outbox(tmp_path):
+    import json
+    return [json.loads(p.read_text(encoding="utf-8")) for p in wa_inbox.pending()]
+
+
+def test_the_first_pass_runs_nothing(tmp_path, monkeypatch):
+    said, _ = chat(tmp_path, monkeypatch, "jarvis lock my pc", "jarvis what is 2+2", baseline=False)
+    assert tasks.all_tasks() == [] and outbox(tmp_path) == [] and wa_inbox.load_seen() == ["true_0", "true_1"]
+
+
+def test_a_request_is_queued_once_and_the_chat_is_told(tmp_path, monkeypatch):
+    chat(tmp_path, monkeypatch, "jarvis what is the capital of france")
+    [task] = tasks.all_tasks()
+    assert task["prompt"] == "what is the capital of france" and task["wa"] == {"msg_id": "true_0"} and task["status"] == "queued"
+    assert [m["text"] for m in outbox(tmp_path)] == [f"{ROBOT} Queued as job 1: what is the capital of france"]
+    rows = wa_inbox.parse_rows([row("jarvis what is the capital of france", id="true_0")], NOW)
+    tasks.sync_whatsapp(lambda m: None, rows)                       # the same message again
+    assert len(tasks.all_tasks()) == 1 and len(outbox(tmp_path)) == 1
+
+
+def test_a_finished_job_is_answered_in_the_chat_once(tmp_path, monkeypatch):
+    chat(tmp_path, monkeypatch, "jarvis what is 2+2")
+    [task] = tasks.all_tasks()
+    task.update(status="done", answer="4")
+    tasks.save(task)
+    tasks.sync_whatsapp(lambda m: None, [])
+    tasks.sync_whatsapp(lambda m: None, [])
+    texts = [m["text"] for m in outbox(tmp_path)]
+    assert texts == [f"{ROBOT} Queued as job 1: what is 2+2", f"{ROBOT} " + "✅ what is 2+2\n\n4"] and tasks.all_tasks()[0]["delivered"]
+
+
+def test_a_quick_command_runs_with_no_model_and_is_answered(tmp_path, monkeypatch):
+    chat(tmp_path, monkeypatch, "jarvis lock my pc")
+    [task] = tasks.all_tasks()
+    assert task["status"] == "done" and task["answer"] == "Locked the PC." and task["delivered"]
+    assert [m["text"] for m in outbox(tmp_path)] == [f"{ROBOT} " + "✅ lock my pc\n\nLocked the PC."]       # no 'queued' line
+
+
+def test_our_own_replies_and_old_requests_do_not_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    wa_inbox.mark_seen([])
+    old = row("jarvis lock my pc", id="true_9", when="[05:10, 25/10/2026] Me:")
+    mine = row(f"{ROBOT} Queued as job 3: jarvis lock my pc", id="true_8")
+    tasks.sync_whatsapp(lambda m: None, wa_inbox.parse_rows([old, mine], NOW))
+    assert tasks.all_tasks() == [] and "over 6 hours ago" in outbox(tmp_path)[0]["text"] and len(outbox(tmp_path)) == 1
+    assert wa_inbox.load_seen() == ["true_9", "true_8"]
+
+
+def test_a_long_answer_is_cut_and_sent_whole_as_a_file(tmp_path, monkeypatch):
+    results = tmp_path / "results"
+    task = {"id": "t1", "prompt": "write an essay", "status": "done", "answer": "x" * 5000, "messages": []}
+    text, files = tasks.wa_reply(task, [results])
+    assert len(text) < 3700 and "full answer is attached" in text and files[0].read_text(encoding="utf-8") == "x" * 5000
+
+
+def test_a_failed_job_and_a_missing_file_are_said_plainly(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "forge"))
+    task = {"id": "t2", "prompt": "make an excel and send me the file", "status": "failed", "answer": "No tool was used.", "messages": []}
+    text, files = tasks.wa_reply(task, [])
+    assert text.startswith("❌ make an excel") and "No file was found to send." in text and files == []
