@@ -257,7 +257,8 @@ def read_rows(page, limit=40):
 
 # ---------------------------------------------------------------- the poller (wired in by tasks.work)
 RELOAD_S = 6 * 3600       # the browser is reopened now and then so Chrome's memory stays small
-LOW_MB, OK_MB = 1500, 2500    # free RAM below the first closes the browser; it comes back above the second
+LOW_MB, OK_MB = 500, 900      # free RAM below the first closes the browser; it comes back above the second. Below the
+                              # standby governor's pause (1.2 GB), which unloads the model first: the inbox must keep listening
 LOGIN_BACKOFF = 600       # seconds to wait after "WhatsApp is not linked" before looking again
 FAST = 5                  # seconds between looks while a question waits for your yes
 
@@ -314,7 +315,7 @@ class Poller:
             from .governor import free_mb
         self.number, self.say, self.bases, self.every = number, say, list(bases), every
         self.make_browser, self.sleep, self.free_mb = make_browser, sleep, free_mb
-        self.browser, self.low, self.said_login = None, False, False
+        self.browser, self.low, self.said_login, self.was_low = None, False, False, False
 
     def interval(self):
         return FAST if approval_path().exists() else self.every
@@ -343,12 +344,15 @@ class Poller:
             if self.browser is not None:
                 self.say("whatsapp poll: memory is low, browser closed until it frees up")
             self.close()
+            self.was_low = True
             return "low"
         if self.browser is not None and time.time() - self.browser.opened > RELOAD_S:
             self.close()
         if self.browser is None:
+            if self.was_low:
+                self.say("whatsapp poll: memory is back, listening again")
             self.browser = self.make_browser(self.number)
-            self.said_login = False
+            self.said_login = self.was_low = False
         tasks.sync_whatsapp(self.say, parse_rows(read_rows(self.browser.page)), self.bases)
         self.send_outbox(self.browser.page)
         return "ok"

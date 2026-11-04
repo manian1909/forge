@@ -420,11 +420,14 @@ def test_low_memory_closes_the_browser_until_there_is_plenty(tmp_path, monkeypat
     wa_inbox.mark_seen([])
     assert p.tick() == "ok"
     mb[0] = 1000
+    assert p.tick() == "ok"                       # the model's governor pauses at 1.2 GB; the inbox keeps listening below that
+    mb[0] = 400
     assert p.tick() == "low" and FakeBrowser.made[0].closed
-    mb[0] = 2000
-    assert p.tick() == "low"                                                   # not yet: it needs 2500 to come back
-    mb[0] = 3000
+    mb[0] = 700
+    assert p.tick() == "low"                                                   # not yet: it needs 900 to come back
+    mb[0] = 1000
     assert p.tick() == "ok" and len(FakeBrowser.made) == 2
+    assert any("memory is back" in m for m in said)
 
 
 def test_looks_come_faster_while_a_question_waits(tmp_path, monkeypatch):
