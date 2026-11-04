@@ -18,7 +18,7 @@ from pathlib import Path
 from .llm import TurnTimeout
 from .prompts import SYSTEM_PROMPT
 from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_only_shell, file_via_shell,
-                    always_ask, needs_confirmation)
+                    allow_folder, always_ask, needs_confirmation, new_write_folder)
 
 # "Let me run it:" with no tool call behind it means the model stopped one step early
 ANNOUNCE_RE = re.compile(r"\b(let me|let's|i'll|i will|i'm going to|i am going to|now i'll|next,? i'll)\b(?! know)", re.I)
@@ -356,7 +356,15 @@ class Agent:
                                   "again; tell the user plainly that it was not done.")
                     else:
                         run_key = hashlib.sha1(f"{name}{json.dumps(args, sort_keys=True)}".encode()).hexdigest()
-                        if run_key in failed_runs:
+                        folder, opened = new_write_folder(name, args), None    # the user just said yes to opening it
+                        if folder is not None:
+                            try:
+                                allow_folder(folder)
+                            except (OSError, RuntimeError, ValueError) as e:
+                                opened = f"Error: could not open {folder} for writing: {e}"
+                        if opened:
+                            result = opened
+                        elif run_key in failed_runs:
                             result = NUDGE_REPEAT.format(error=failed_runs[run_key][:300])
                         else:
                             result = self.toolbox.call(name, args)

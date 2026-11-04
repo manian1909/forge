@@ -304,7 +304,81 @@ NEEDS_CONFIRMATION = {"run_python", "run_shell", "write_file", "send_email"}
 
 def always_ask(name, args=None):
     """Calls the user approves one by one: no auto mode, no 'always', and never from a job nobody is watching."""
-    return name == "whatsapp" and (args or {}).get("action") == "send"
+    return (name == "whatsapp" and (args or {}).get("action") == "send") or new_write_folder(name, args) is not None
+
+
+# ---------------------------------------------------------------- folders outside the jarvis folder, opened with a yes
+_JAIL_ROOTS = set()      # every sandboxed Toolbox adds its folder; writes there never ask
+
+
+def write_folders_path():
+    from .session import forge_home
+    return forge_home() / "write_folders.json"
+
+
+def write_folders():
+    try:
+        return [Path(p) for p in json.loads(write_folders_path().read_text(encoding="utf-8"))]
+    except (OSError, ValueError):
+        return []
+
+
+def _real(p):
+    return Path(os.path.realpath(p))
+
+
+def unsafe_folder(folder):
+    """Why this folder may never be opened for writing ('' when it may): system, program, settings and jarvis's own code."""
+    folder = _real(folder)
+    if folder.parent == folder or folder == _real(Path.home()):
+        return "a whole drive or your user folder is too wide"
+    env = os.environ
+    banned = [env.get("SystemRoot"), env.get("ProgramFiles"), env.get("ProgramFiles(x86)"), env.get("ProgramData"),
+              env.get("APPDATA"), env.get("LOCALAPPDATA"), Path.home() / ".forge", Path(__file__).resolve().parent.parent]
+    for b in filter(None, banned):
+        if folder.is_relative_to(_real(b)):
+            return f"{b} holds programs or settings"
+    return ""
+
+
+def new_write_folder(name, args=None):
+    """For a sandboxed write_file to an absolute path outside every open folder: that folder, which needs the user's yes
+    once. None when no question is needed (relative path, already open, no sandbox) or allowed (unsafe_folder)."""
+    path = str((args or {}).get("path") or "")
+    if name != "write_file" or not _JAIL_ROOTS or not Path(os.path.expanduser(path)).is_absolute():
+        return None
+    folder = _real(Path(os.path.expanduser(path)).parent)
+    if any(folder.is_relative_to(_real(r)) for r in [*_JAIL_ROOTS, *write_folders()]) or unsafe_folder(folder):
+        return None
+    return folder
+
+
+def allow_folder(folder):
+    """Open a folder for writing after the user said yes: files can be saved there, and programs jarvis runs (a .bat
+    file) can add files there too. Remembered in ~/.forge/write_folders.json."""
+    from . import jail
+    folder = _real(folder)
+    if unsafe_folder(folder):
+        raise ValueError(unsafe_folder(folder))
+    if jail.available():
+        jail.label_folder(folder)
+    folders = [str(f) for f in write_folders()]
+    if str(folder) not in folders:
+        write_folders_path().parent.mkdir(parents=True, exist_ok=True)
+        write_folders_path().write_text(json.dumps(folders + [str(folder)], indent=1), encoding="utf-8")
+    return folder
+
+
+def describe_approval(name, args):
+    """(one-line summary, details) of a call that needs the user's yes, for the terminal card and the phone question."""
+    if name == "write_file":
+        folder = new_write_folder(name, args)
+        return (f"let me write files in {folder}",
+                f"first file: {args.get('path')}\nA yes opens this folder for good: I can save files there and programs I "
+                f"run (a .bat file) can add files there.")
+    from .whatsapp import describe_send
+    details = describe_send(args)
+    return f"send on WhatsApp {details.splitlines()[0]}", details
 
 
 def needs_confirmation(name, args=None):
@@ -398,6 +472,7 @@ class Toolbox:
         self.sandbox = Path(sandbox).resolve() if sandbox else None
         if self.sandbox:
             self.sandbox.mkdir(parents=True, exist_ok=True)
+            _JAIL_ROOTS.add(self.sandbox)
         self.python_timeout = python_timeout
         self.shell_timeout = shell_timeout
         self.avoid = []        # (name, why) a repeating job already filed or rejected; flagged on pages that mention them
@@ -560,13 +635,16 @@ class Toolbox:
         return vision.read_pdf(target, pages, self.workspace / "figures")
 
     def inside_sandbox(self, path):
-        return self.sandbox is None or Path(os.path.realpath(path)).is_relative_to(os.path.realpath(self.sandbox))
+        real = _real(path)
+        return self.sandbox is None or any(real.is_relative_to(_real(r)) for r in [self.sandbox, *write_folders()])
 
     def write_file(self, path, content):
         target = self._resolve(path)
         if not self.inside_sandbox(target):
-            return (f"Error: jarvis may only write inside {self.sandbox}. It can read other folders, but "
-                    f"{target} is outside it. Save the file in the jarvis folder instead (use a relative path).")
+            why = unsafe_folder(target.parent)
+            return (f"Error: jarvis may only write inside {self.sandbox} and folders the user opened. {target.parent} is "
+                    + (f"never writable ({why})." if why else "not open: the user did not approve it.")
+                    + " Save the file in the jarvis folder instead, or tell the user plainly that it was not done.")
         target.parent.mkdir(parents=True, exist_ok=True)
         kind = target.suffix.lower()
         if kind == ".docx":

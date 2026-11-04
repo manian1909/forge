@@ -265,6 +265,10 @@ class Jarvis:
             body = Syntax(self._clip(args.get("code", "")), "python", theme="ansi_dark", word_wrap=True)
         elif name == "run_shell":
             body = Syntax(self._clip(args.get("command", "")), "powershell", theme="ansi_dark", word_wrap=True)
+        elif name == "write_file" and always_ask(name, args):
+            from .tools import describe_approval
+            summary, details = describe_approval(name, args)
+            body, name = Text(details, style="white"), summary
         elif name == "write_file":
             path = str(args.get("path", ""))
             body = Syntax(self._clip(args.get("content", "")), Syntax.guess_lexer(path, args.get("content", "")) or "text",
