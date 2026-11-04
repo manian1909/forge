@@ -263,13 +263,19 @@ def wait_until_sent(page, before, wanted, wait):
     while time.time() < deadline:
         time.sleep(2)
         rows = page.evaluate(NEW_ROWS_JS, before)
-        status = {w: message_status([r["labels"] for r in rows if w in r["text"]]) for w in wanted}
+        status = {w: message_status([r["labels"] for r in rows if plain(w) in plain(r["text"])]) for w in wanted}
         failed = [w for w, st in status.items() if st == "failed"]
         if failed:
             return "failed: " + ", ".join(failed)
         if all(st == "sent" for st in status.values()):
             return "sent"
     return "pending"
+
+
+def plain(text):
+    """ASCII words only, single-spaced: WhatsApp draws emoji as images, so a row's text lacks them and a message that starts
+    with one (every Jarvis reply starts with the robot) would never be found by its own text."""
+    return " ".join(re.sub(r"[^\x00-\x7f]+", "", text or "").split())
 
 
 def message_status(labels):

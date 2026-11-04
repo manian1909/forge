@@ -459,3 +459,39 @@ def test_the_worker_starts_the_poller_only_when_a_number_is_saved(tmp_path, monk
     started.clear()
     tasks.work(lambda: None, None, lambda m: None, once=True, google_every=0)          # a one-off run never polls
     assert started == []
+
+
+# ---------------------------------------------------------------- the live page (checked on 2026-11-04) and emoji
+def test_plain_text_for_matching_ignores_emoji_and_spacing():
+    assert whatsapp.plain(ROBOT + " \u2705 lock  my pc") == "lock my pc" and whatsapp.plain(None) == ""
+
+
+def test_a_robot_message_is_found_in_its_row_even_though_the_row_text_has_no_emoji(monkeypatch):
+    """WhatsApp draws the robot as an image, so the sent row reads ' DOM check ...'; this used to look 'pending' for ever."""
+    class Page:
+        def evaluate(self, js, before):
+            return [{"text": "DOM check from jarvis setup, please ignore 5:36 am", "labels": "You:| Read "}]
+    monkeypatch.setattr(whatsapp.time, "sleep", lambda s: None)
+    wanted = (ROBOT + " DOM check from jarvis setup, please ignore")[:30]
+    assert whatsapp.wait_until_sent(Page(), [], [wanted], 5) == "sent"
+
+
+def test_the_page_script_on_a_page_shaped_like_whatsapp_web():
+    from playwright.sync_api import sync_playwright
+    html = (Path(__file__).parent / "fixtures" / "whatsapp" / "self_chat.html").read_text(encoding="utf-8")
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel="chrome", headless=True)
+            page = browser.new_page()
+            page.set_content(html)
+            rows = wa_inbox.read_rows(page)
+            browser.close()
+    except Exception as e:  # noqa: BLE001 - no Chrome here: the mapping is covered by the tests above
+        import pytest
+        pytest.skip(f"no browser: {type(e).__name__}")
+    assert [r["id"] for r in rows] == ["3EB0AAA1", "3EB0AAA2", "3EB0AAA4"]             # the encrypted-notice row has no header or text
+    assert rows[0] == {"id": "3EB0AAA1", "when": "[10:32 am, 4/11/2026] Me:", "text": "jarvis lock my pc"}
+    assert rows[1]["text"] == ROBOT + " Queued as job 3: lock my pc"                   # the emoji comes back from the image's alt
+    assert rows[2]["text"] == "jarvis make an excel\nof five fruits"
+    kinds_ = [r["kind"] for r in wa_inbox.parse_rows(rows, datetime(2026, 11, 4, 11, 0))]
+    assert kinds_ == ["request", "own", "request"]

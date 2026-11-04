@@ -238,7 +238,10 @@ READ_ROWS_JS = r"""([n, sel]) => [...document.querySelectorAll(sel.row)].slice(-
     if (more) more.click();
     const h = e.querySelector(sel.header);
     const box = h || e;
-    const text = [...box.querySelectorAll(sel.text)].map(s => s.innerText).join('\n');
+    // WhatsApp draws emoji as <img alt="the emoji">, which innerText leaves out: read them from alt (the robot marks our own messages)
+    const plain = n => n.nodeType === 3 ? n.nodeValue : n.tagName === 'IMG' ? (n.alt || '') : n.tagName === 'BR' ? '\n'
+                     : [...n.childNodes].map(plain).join('');
+    const text = [...box.querySelectorAll(sel.text)].map(plain).join('\n');
     return [e.getAttribute('data-id') || '', h ? h.getAttribute('data-pre-plain-text') : '', text];
 })"""
 
