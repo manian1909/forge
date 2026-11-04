@@ -116,6 +116,10 @@ def power_intent(t):
     return None
 
 
+MULTI_STEP = re.compile(r"\b(?:and then|after that|after this|afterwards|followed by)\b|"
+                        r"\bthen (?:lock|play|open|send|shut|restart|sign|start|turn|mute|put|set|pause|skip)\b")
+
+
 def parse(text):
     """Return a command dict, or None when this is not a simple command (hand it to the model).
 
@@ -125,6 +129,8 @@ def parse(text):
     """
     t = normalise(text)
     if not t:
+        return None
+    if MULTI_STEP.search(t):        # several steps in order go to the model; the one command inside would skip the rest
         return None
     for action, pattern in PATTERNS:
         if re.match(pattern, t):

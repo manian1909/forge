@@ -495,3 +495,29 @@ def test_the_page_script_on_a_page_shaped_like_whatsapp_web():
     assert rows[2]["text"] == "jarvis make an excel\nof five fruits"
     kinds_ = [r["kind"] for r in wa_inbox.parse_rows(rows, datetime(2026, 11, 4, 11, 0))]
     assert kinds_ == ["request", "own", "request"]
+
+
+# ---------------------------------------------------------------- several steps in one message (found live on 2026-11-04)
+MESSY = ("open downloads folder in that open folder zeel and send any 1 image to 9000000002 , after that play mere rashke kamar "
+         "and then lock my pc ")
+
+
+def test_a_request_with_several_steps_goes_to_the_model_not_the_one_command_inside_it(tmp_path, monkeypatch):
+    """It used to run only 'lock my pc' (the last step, first) and call the job done."""
+    from assistant import commands
+    assert commands.parse(MESSY) is None
+    assert commands.parse("lock my pc and then play believer") is None and commands.parse("play x, then lock my pc") is None
+    assert commands.parse("lock my pc") == {"action": "power", "what": "lock"}
+    assert commands.parse("lock my pc, press windows and l , don't shut down") == {"action": "power", "what": "lock"}
+    assert commands.parse("play back then")["action"] == "play"                       # a song called 'Back Then' is still a song
+    chat(tmp_path, monkeypatch, "jarvis " + MESSY)
+    [task] = tasks.all_tasks()
+    assert task["status"] == "queued" and task["answer"] == "" and "quick command" not in " ".join(task["log"])
+    assert [m["text"] for m in outbox(tmp_path)][0].startswith(f"{ROBOT} Queued as job 1: open downloads folder")
+
+
+def test_the_steps_note_is_given_for_ordered_requests_only():
+    from assistant import skills
+    names = lambda text: [s.name for s in skills.match(text, skills.load_skills())]
+    assert "steps" in names(MESSY) and "steps" in names("open excel, then make a chart") and "steps" in names("do a and then b")
+    assert "steps" not in names("lock my pc") and "steps" not in names("what is 2+2")

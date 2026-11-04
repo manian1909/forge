@@ -24,6 +24,7 @@ from .session import forge_home
 
 BUILTIN = Path(__file__).resolve().parent.parent / "skills"
 MAX_PER_TURN = 2
+SHORT_NOTES = {"steps"}      # a few lines that apply on top of any recipe, so they do not use up one of the slots
 
 
 @dataclass
@@ -72,7 +73,8 @@ def match(text, skills, already=()):
             scored.append((hits, s.name, s))
     picked = [s for _, _, s in sorted(scored, key=lambda x: (-x[0], x[1]))]
     replaced = {r.strip() for s in picked for r in s.replaces.split(",") if r.strip()}
-    return [s for s in picked if s.name not in replaced][:MAX_PER_TURN]
+    kept = [s for s in picked if s.name not in replaced]
+    return [s for s in kept if s.name not in SHORT_NOTES][:MAX_PER_TURN] + [s for s in kept if s.name in SHORT_NOTES]
 
 
 def render(skills):
