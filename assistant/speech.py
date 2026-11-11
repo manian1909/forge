@@ -143,7 +143,7 @@ class EdgeEngine:
 
 SAPI_SCRIPT = (
     "Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-    "$v = $env:FORGE_VOICE; if ($v) { try { $s.SelectVoice($v) } catch {} }; "
+    "$v = $env:FORGE_VOICE; if ($v) { try { $s.SelectVoice($v) } catch {} } else { try { $s.SelectVoiceByHints('Female') } catch {} }; "
     "$s.Rate = [int]$env:FORGE_RATE; $s.Speak([Console]::In.ReadToEnd())"
 )
 
