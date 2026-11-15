@@ -35,6 +35,7 @@ class Skill:
     body: str
     path: Path
     replaces: str = ""        # names (comma separated) of generic skills this one makes redundant
+    verbatim: bool = False    # True: the recipe is meant to be run as written (it makes its own sample data)
 
 
 def parse(path):
@@ -49,7 +50,7 @@ def parse(path):
     except re.error:
         return None
     return Skill(head.get("name") or Path(path).stem, head.get("description", ""), trig, m.group(2).strip(), Path(path),
-                 head.get("replaces", ""))
+                 head.get("replaces", ""), head.get("verbatim", "").lower() in ("yes", "true"))
 
 
 def load_skills(extra_dirs=None):
@@ -77,5 +78,11 @@ def match(text, skills, already=()):
     return [s for s in kept if s.name not in SHORT_NOTES][:MAX_PER_TURN] + [s for s in kept if s.name in SHORT_NOTES]
 
 
+# The model once ran the Word recipe as it stands and reported its "Title" and "Pen" as the finished document. This line
+# tells it, and the agent refuses to run a recipe that still has its placeholders (agent.is_example).
+SHAPE_ONLY = ("(The code below only shows the shape. Its texts and numbers are placeholders: get the real content first, "
+              "then put it in before you run it.)")
+
+
 def render(skills):
-    return "\n\n".join(f"(skill notes: {s.name})\n{s.body}" for s in skills)
+    return "\n\n".join(f"(skill notes: {s.name})\n{'' if s.verbatim else SHAPE_ONLY + chr(10)}{s.body}" for s in skills)

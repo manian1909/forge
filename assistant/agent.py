@@ -16,9 +16,46 @@ import time
 from pathlib import Path
 
 from .llm import TurnTimeout
-from .prompts import SYSTEM_PROMPT
+from .prompts import SYSTEM_PROMPT, VOICE_NOTE
+from .skills import SHAPE_ONLY
 from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_only_shell, file_via_shell,
                     allow_folder, always_ask, needs_confirmation, new_write_folder)
+
+EXAMPLE_MSG = ("Not run. This is the example from the skill notes, still with its placeholder texts and numbers, so it would only "
+               "make a sample file, not what the user asked for. Get the real content first (read the files, search the web, or "
+               "work it out), then run the recipe with that content in it. If you cannot tell what the user is referring to, ask "
+               "them which one they mean instead of making a file.")
+ANY_CODE_RE = re.compile(r"```\w*[ \t]*\n(.*?)```", re.S)
+# the last sentence of a reply when it is a customer-service sign-off; it is cut by code, since asking the model again costs a minute
+BOT_TAIL_RE = re.compile(r"(?:(?<=[.!?\n])|^)[^.!?\n]*\b(?:further assistance|any further|anything else I can|any (?:other |more )?questions|"
+                         r"hope this helps|happy to help|feel free to ask|do(?:n't| not) hesitate)\b[^.!?\n]*[.!?]?\s*$", re.I)
+
+
+def shape_recipes(content, user_text):
+    """The code blocks of the shape-only skill notes under a request (skills.SHAPE_ONLY), without whitespace."""
+    notes = content[len(user_text):] if content.startswith(user_text) else ""
+    parts = [p for p in notes.split("(skill notes: ") if SHAPE_ONLY in p]
+    return ["".join(c.split()) for p in parts for c in ANY_CODE_RE.findall(p) if len(c) > 200]
+
+
+def is_example(code, recipes):
+    """True when the code is one of those recipes almost as written: the placeholders are still in it."""
+    import difflib
+    code = "".join((code or "").split())
+    # shortcut: 0.9 likeness to the recipe, so a tiny real document that keeps most of the example would be stopped once too
+    return any(abs(len(code) - len(r)) < len(r) * 0.2 and difflib.SequenceMatcher(None, code, r, autojunk=False).ratio() >= 0.9
+               for r in recipes)
+
+
+def user_named_folder(name, args, user_text):
+    """True when a write needs a new folder opened and the user wrote that very folder in the request: that is their yes."""
+    folder = new_write_folder(name, args)
+    return folder is not None and bool(re.search(re.escape(str(folder)) + r"(?![\w-])", user_text.replace("/", "\\"), re.I))
+
+
+def cut_bot_tail(text):
+    cut = BOT_TAIL_RE.sub("", text).rstrip()
+    return cut or text
 
 # "Let me run it:" with no tool call behind it means the model stopped one step early
 ANNOUNCE_RE = re.compile(r"\b(let me|let's|i'll|i will|i'm going to|i am going to|now i'll|next,? i'll)\b(?! know)", re.I)
@@ -145,6 +182,7 @@ class Agent:
         self.max_history = max_history
         self.nudge, self.guard, self.faithful, self.verify_code = nudge, guard, faithful, verify_code
         self.no_refuse = no_refuse
+        self.voice = True               # False for a caller that needs a bare form back
         self.max_seconds = max_seconds  # hard wall-clock limit for one run() call; None means unlimited
         self.journal = None             # journal(messages) is called before every model call, so a task can be resumed
         self.reset()
@@ -160,6 +198,13 @@ class Agent:
             while tail and tail[0]["role"] == "tool":
                 tail = tail[1:]
             self.messages = [self.messages[0]] + tail
+
+    def _voiced(self):
+        """The conversation as the model gets it: VOICE_NOTE under the newest user or tool message (a copy; nothing is stored)."""
+        last = self.messages[-1]
+        if not self.voice or last["role"] not in ("user", "tool") or not isinstance(last.get("content"), str):
+            return self.messages
+        return self.messages[:-1] + [{**last, "content": f"{last['content']}\n\n{VOICE_NOTE}"}]
 
     # ------------------------------------------------------------ safety nets
     def _nudge_for(self, text, used_tools, nudges, cut=False, wants_desktop=False):
@@ -264,6 +309,7 @@ class Agent:
         fetched = False
         wrote_code = False
         wants_code = bool(WANTS_CODE_RE.search(user_text))
+        recipes = [r for m in self.messages if m["role"] == "user" for r in shape_recipes(m.get("content") or "", user_text)]
         steps, budget = 0, self.max_steps   # checks add to the budget so they never starve the real work
         paused_before = getattr(self.llm, "waited", 0.0)
         while steps < budget:
@@ -274,7 +320,7 @@ class Agent:
             if self.journal:
                 self.journal(self.messages)
             try:
-                message, stats = self.llm.chat(self.messages, tools=TOOL_SCHEMAS, on_token=on_token,
+                message, stats = self.llm.chat(self._voiced(), tools=TOOL_SCHEMAS, on_token=on_token,
                                                **({"deadline": deadline} if deadline else {}))
             except TurnTimeout:
                 return f"(stopped: time limit of {int(self.max_seconds)}s reached)", all_stats
@@ -282,7 +328,7 @@ class Agent:
             self.messages.append(message)
             calls = message.get("tool_calls")
             if not calls:
-                text = message["content"]
+                text = message["content"] = cut_bot_tail(message["content"] or "")
                 if pending and text.strip().upper().startswith("VERIFIED"):
                     del self.messages[-2:]          # drop the check-in note and the one-word reply
                     final = pending + VERIFIED_FOOTER
@@ -343,15 +389,18 @@ class Agent:
                         on_tool(name, args)
                     side_effect = needs_confirmation(name, args) and not (name == "run_python" and readonly_python(args.get("code", "")))
                     command = args.get("command", "") if name == "run_shell" else ""
-                    if self.nudge and display_only_shell(command):
+                    named = user_named_folder(name, args, user_text)
+                    if name == "run_python" and is_example(args.get("code"), recipes):
+                        result = EXAMPLE_MSG
+                    elif self.nudge and display_only_shell(command):
                         result = DISPLAY_ONLY_MSG          # text belongs in the reply, not in a shell echo (and needs no permission prompt)
                     elif self.nudge and file_via_shell(command):
                         result = FILE_VIA_SHELL_MSG
                     elif self.guard and tainted and not user_wants_action and side_effect and not always_ask(name, args):  # those are shown to the user word for word first
                         result = BLOCKED
-                    elif always_ask(name, args) and not self.confirm:
+                    elif always_ask(name, args) and not named and not self.confirm:
                         result = "This needs the user's approval and nobody is asking them, so it was not done."
-                    elif self.confirm and needs_confirmation(name, args) and not self.confirm(name, args):
+                    elif self.confirm and needs_confirmation(name, args) and not named and not self.confirm(name, args):
                         result = ("Not done: the user did not approve this (they said no, or did not answer in time). Do not try it "
                                   "again; tell the user plainly that it was not done.")
                     else:

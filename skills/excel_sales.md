@@ -2,6 +2,7 @@
 name: excel_sales
 description: Excel sales analysis with sample data, SUMIFS pivot summaries, charts and a dashboard
 replaces: excel,charts
+verbatim: yes
 triggers: sales|revenue|profit|pivot|products?.*regions?|monthly trends?
 ---
 For a workbook with data + summaries + charts use the helper `forge_office` (already installed). Keep the script SHORT: write it in one run_python call.

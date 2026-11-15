@@ -2,6 +2,7 @@
 name: excel_budget
 description: Excel expense or budget tracker with sample transactions, budget vs actual formulas, overspend highlighting and charts
 replaces: excel,charts
+verbatim: yes
 triggers: budget|expenses?\b|spending|expense tracker|personal finance
 ---
 Budget tracker with the helper `forge_office` (already installed). Write it in ONE short run_python call. Generate the sample transactions with numpy (seed 42), never type them by hand; totals are formulas.
