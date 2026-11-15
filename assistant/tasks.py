@@ -77,9 +77,14 @@ def all_tasks():
     return sorted(rows, key=lambda t: t["created"])
 
 
+REPEAT_RE = re.compile(r"\b(regular|repeating|recurring)\s+(job|task)\b|\bkeep\s+(on\s+)?(surfing|searching|looking|browsing|hunting)\b", re.I)
+
+
 def add(prompt, regular=False, harvest=None):
     """Queue a task. A repeating 'find postings into a sheet' task gets ``harvest`` (code picks the sources, see harvest.py)
-    unless ``harvest=False``; tasks made before that existed keep the agent loop."""
+    unless ``harvest=False``; tasks made before that existed keep the agent loop. A request that asks for a repeating job in
+    words ("run a regular job ...", "keep surfing") is one, so the phone can start them too."""
+    regular = regular or bool(REPEAT_RE.search(prompt))
     n = len(list(folder().glob("*.json"))) + 1
     task = {"id": time.strftime("%Y%m%d-%H%M%S") + f"-{n}", "prompt": prompt, "status": "queued", "created": time.time(),
             "messages": [], "answer": "", "errors": 0, "rounds": 0, "pauses": 0, "paused_s": 0.0, "log": [],
@@ -414,8 +419,15 @@ def sources_of(prompt):
 
 def turn_prompt(task):
     """A /regular task is the same request every round, plus the names of what is already in the notes file."""
+    note = round_note(task)
+    return f"{task['prompt']}\n\n{note}" if note else task["prompt"]
+
+
+def round_note(task):
+    """What a repeating job adds under the request each round ('' for a one-off job). It goes in as a hint, so the agent's
+    checks on what the user wrote (an address they gave must be fetched) never read the addresses listed here."""
     if not task.get("regular"):
-        return task["prompt"]
+        return ""
     seen = "; ".join(task["items"][-REGULAR_REMEMBER:]) or "nothing yet"
     skipped = "; ".join(f"{n} ({task.get('skip_why', {}).get(n, 'failed')})" for n in task.get("skipped", [])) or "none"
     used, queries, sources = task.get("used_pages", [])[-10:], task.get("queries", [])[-10:], sources_of(task["prompt"])
@@ -429,7 +441,7 @@ def turn_prompt(task):
     fields = requested_fields(task["prompt"]) if SHEET_RE.search(task["prompt"]) else []
     if fields:                      # shown before the first answer, not only after a bad one
         extra += " Answer in exactly this form, nothing else:\nITEM: <short name>\n" + "\n".join(f"{f}: ..." for f in fields) + "\n"
-    return (f"{task['prompt']}\n\n(Repeating job. Do exactly ONE new item this round, then stop. Actually open its page "
+    return (f"(Repeating job. Do exactly ONE new item this round, then stop. Actually open its page "
             "(fetch_url, or its README/API with http_request) and write it up in detail: what it is, its main features, "
             "how it works, popularity or numbers, and what is notable. If the page is empty, blocked or an error, pick a "
             "different item in the same round. Start your final answer with a line 'ITEM: <short name>'. "
@@ -698,6 +710,14 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
     task["log_file"] = str(job_log)
     if not task.get("regular") and not task["messages"] and try_quick(task, say):      # /bg and phone requests too
         return task
+    from . import research
+    if "research_job" not in task:          # also jobs queued before research.py existed
+        task["research_job"] = research.applies(task["prompt"])
+    if task["research_job"] and not task.get("research") and (ask_back := research.question(task["prompt"])):
+        task["status"], task["answer"] = "failed", ask_back
+        log("the request points at something it did not give; asking which")
+        save(task)
+        return task
 
     def journal(messages):
         latest = load(task["id"]) or {}
@@ -751,6 +771,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                      on_result=lambda n, r: log(f"  -> {len(r)} chars: {' '.join(r.split())[:140] if r.strip() else '(no output)'}"),
                      on_retry=lambda why: log(f"retrying: {why}"))
         use_harvest = bool(task.get("regular") and task.get("harvest"))     # code picks the sources; the model only fills in a page's fields
+        use_research = bool(task.get("research_job")) and not use_harvest   # code does the steps; the model plans searches and judges pages
+        made_before = agent.toolbox.snapshot() if hasattr(agent, "toolbox") and not task.get("regular") else None
         try:
             if ensure and not use_harvest:
                 ensure()
@@ -764,13 +786,17 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                         ensure()                # the server is only needed once a page has to go to the model
                     return base_ask(text)
                 filed = harvest.run_round(task, results_dir, log, llm=agent.llm, budget_s=HARVEST_BUDGET, between=check_in, ask=ask)
+            elif use_research:
+                check_in()
+                filed = research.run_round(task, results_dir, log, llm=agent.llm, between=check_in, sleep=sleep)
             elif task["messages"]:
                 log("resuming from the last saved step")
-                answer, _ = agent.resume(turn_prompt(task), task["messages"], **hooks)
+                answer, _ = agent.resume(task["prompt"], task["messages"], **hooks)
             else:
                 log("starting")
                 stats_of(task)["rounds"] += 1
-                answer, _ = agent.run(turn_prompt(task), hints=hints_for(task["prompt"]) if hints_for else "", **hooks)
+                notes = [round_note(task), hints_for(task["prompt"]) if hints_for else ""]
+                answer, _ = agent.run(task["prompt"], hints="\n\n".join(n for n in notes if n), **hooks)
         except Cancelled:
             say(f"[{task['id']}] cancelled")
             return load(task["id"])
@@ -799,7 +825,19 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             stats_of(task)["active_s"] += max(0.0, time.monotonic() - started - (getattr(agent.llm, "waited", 0.0) - waited_before))
         task["messages"] = agent.messages
         task["paused_s"] += getattr(agent.llm, "waited", 0.0) - waited_before
-        if use_harvest:
+        if use_research and not task.get("regular"):
+            task["errors"] = 0
+            if stats_of(task)["rounds"] < research.ROUNDS:
+                save(task)
+                continue
+            task["status"], task["answer"] = "done" if task["research"]["found"] else "failed", research.answer(task)
+            log(task["status"])
+            break
+        if use_research and task.get("wa") and filed and not task.get("delivered"):
+            from . import wa_inbox          # a repeating job never ends: the phone gets the first pass, the file keeps growing
+            wa_inbox.queue_message(research.answer(task) + "\n\nI'll keep adding to it.", [Path(task["doc_file"])] if task.get("doc_file") else [])
+            task["delivered"] = True
+        if use_harvest or use_research:
             task["errors"] = 0
             for resting in (False, True):           # decide before the rest and again after it: a cancel made during the rest must not be saved over
                 if resting:
@@ -890,6 +928,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             continue
         task["status"] = "failed" if answer.startswith("(stopped") else "done"
         task["answer"] = answer
+        if made_before is not None:         # files this job made or changed, so "send me the doc" finds one made by run_python too
+            task["made_files"] = [p for p, m in agent.toolbox.snapshot().items() if made_before.get(p) != m][:20]
         from .agent import wants_desktop_action
         if task["status"] == "done" and wants_desktop_action(task["prompt"]) and not any(m.get("tool_calls") for m in agent.messages):
             task["status"], task["answer"] = "failed", f"No tool was used, so nothing was done. The model said: {answer[:200]}"

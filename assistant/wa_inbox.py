@@ -186,7 +186,7 @@ def wants_files(prompt):
 
 
 def candidate_paths(task):
-    out = [task["sheet_file"]] if task.get("sheet_file") else []
+    out = [task[k] for k in ("sheet_file", "doc_file") if task.get(k)] + list(task.get("made_files") or [])
     out += [m.rstrip(".,;:)") for m in PATH_RE.findall(task.get("answer") or "")]
     for msg in task.get("messages") or []:
         for call in msg.get("tool_calls") or []:

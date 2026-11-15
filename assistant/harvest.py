@@ -478,8 +478,10 @@ def looks_promising(text, spec):
     return bool(PAY_WORD_RE.search(text)) and (not spec.years or bool(spec.years & batch_years(text)))
 
 
-def llm_ask(llm):
-    """ask(page_text) -> the model's JSON text, through the governor (so it waits for games and low RAM like every other reply)."""
+def llm_ask(llm, system=None, schema=None, max_tokens=400):
+    """ask(page_text) -> the model's JSON text, through the governor (so it waits for games and low RAM like every other reply).
+    ``system`` and ``schema`` default to the posting form; research.py passes its own."""
+    system, schema = system or EXTRACT_SYSTEM, schema or EXTRACT_SCHEMA
     import httpx
     gov = getattr(llm, "governor", None)
 
@@ -490,9 +492,9 @@ def llm_ask(llm):
             llm.waited = getattr(llm, "waited", 0.0) + gov.wait_for_room(reason)
         url, model = (gov.url, gov.model) if gov else (llm.base_url, llm.model)
         r = httpx.post(f"{url.rstrip('/')}/chat/completions", timeout=600, json={
-            "model": model, "temperature": 0, "max_tokens": 400, "stream": False,
-            "messages": [{"role": "system", "content": EXTRACT_SYSTEM}, {"role": "user", "content": page_text}],
-            "response_format": {"type": "json_schema", "json_schema": {"name": "posting", "schema": EXTRACT_SCHEMA, "strict": True}},
+            "model": model, "temperature": 0, "max_tokens": max_tokens, "stream": False,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": page_text}],
+            "response_format": {"type": "json_schema", "json_schema": {"name": "posting", "schema": schema, "strict": True}},
             "chat_template_kwargs": {"enable_thinking": False}, "reasoning_effort": "none"})
         r.raise_for_status()
         return r.json()["choices"][0]["message"]["content"]
