@@ -202,3 +202,23 @@ def test_addresses_in_a_repeating_jobs_round_note_are_not_the_users(tmp_path, mo
     llm = Script(say("ITEM: x"))
     Agent(llm, Toolbox(tempfile.mkdtemp()), confirm=None).run(task["prompt"], hints=tasks.round_note(task))
     assert len(llm.seen) == 1                                                    # not sent back to "fetch the URL you gave"
+
+
+def test_a_dropped_lookup_is_tried_again_and_never_uses_up_the_search_or_the_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(tasks, "network_up", lambda: True)
+    (task, repo), searched, fails = _job(tmp_path), [], {"n": 0}
+    fakes = _fakes(searched)
+
+    def flaky(url):
+        fails["n"] += 1
+        if fails["n"] <= 1 or "Courtroom" in url:           # one dropped lookup, and a site that never opens
+            raise OSError("getaddrinfo failed")
+        return "page text " * 80
+    fakes["fetch"] = flaky
+    dead = fakes["search"]
+    fakes["search"] = lambda q: dead(q) if "Crux" in q or searched.append("failed") else 1 / 0
+    assert research.run_round(task, None, lambda m: None, sleep=lambda s: None, **fakes) == 1
+    crux, court = task["research"]["topics"]
+    assert crux["used"] == ["Crux Finder q1"] and len(task["research"]["seen"]) == 2          # the first page opened on the second try
+    assert court["used"] == [] and court["queries"][0] == "Agent Courtroom q1"                # still first in line for the next round

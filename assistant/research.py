@@ -173,6 +173,21 @@ def fetch_text(url):
     return Toolbox(tasks.folder()).fetch_url(url)
 
 
+def _patient(fn, arg, between, sleep, tries=3):
+    """fn(arg), tried again after a pause when it raises: this laptop's DNS fails single lookups while the network is up.
+    None when it never worked. With the network really down it waits for it first (that wait does not use up a try)."""
+    for attempt in range(tries):
+        try:
+            return fn(arg)
+        except Exception:  # noqa: BLE001 - a dead page, a blocked site, a dropped lookup
+            while not tasks.network_up():
+                between()
+                sleep(30)
+            if attempt < tries - 1:
+                sleep(5 * (attempt + 1))
+    return None
+
+
 def run_round(task, results_dir, log, llm=None, between=lambda: None, search=None, fetch=None, plan=None, judge=None, sleep=time.sleep):
     """One round: a new search for every topic, its unseen pages judged one by one, the document rewritten after each
     finding. Returns how many findings were added. ``between`` raises to cancel or step aside; everything found so far is
@@ -196,28 +211,26 @@ def run_round(task, results_dir, log, llm=None, between=lambda: None, search=Non
         if not t["queries"]:
             log(f"no new search ideas for {t['name']} this round")
             continue
-        query = t["queries"].pop(0)
-        t["used"].append(query)
-        stats["searches"] += 1
+        query = t["queries"][0]
         log(f"search ({t['name']}): {query}")
-        try:
-            urls = search(query)
-        except Exception as e:  # noqa: BLE001 - this laptop's DNS drops out; the query goes back and waits for the network
-            log(f"search failed ({type(e).__name__}); " + ("the network is down, waiting for it" if not tasks.network_up() else "moving on"))
-            if not tasks.network_up():
-                t["queries"].insert(0, t["used"].pop())
-                while not tasks.network_up():
-                    between()
-                    sleep(30)
+        urls = _patient(search, query, between, sleep)
+        if urls is None:                # the query stays first in line for the next round
+            log("the search did not go through (network); it is kept for the next round")
             continue
-        for url in [u for u in urls if norm_url(u) not in seen][:PAGES_PER_QUERY]:
+        t["used"].append(t["queries"].pop(0))
+        stats["searches"] += 1
+        opened = 0
+        for url in [u for u in urls if norm_url(u) not in seen]:
+            if opened >= PAGES_PER_QUERY:
+                break
             between()
+            page = _patient(fetch, url, between, sleep)
+            if page is None:            # not marked as seen: a page that would not open is tried again when it turns up again
+                log(f"  did not open: {url[:110]}")
+                continue
+            opened += 1
             seen.add(norm_url(url))
             r["seen"].append(url)
-            try:
-                page = fetch(url)
-            except Exception:  # noqa: BLE001 - a dead or blocked page is skipped
-                continue
             stats["pages"] += 1
             if len(page) < MIN_PAGE_CHARS:
                 continue
