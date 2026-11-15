@@ -162,7 +162,7 @@ def test_a_tool_call_without_its_result_is_asked_for_again_not_run_blind():
     msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "go"}, call("list_dir", path=".")]
     llm = Script(say("ok"))
     Agent(llm, Toolbox(tempfile.mkdtemp()), confirm=None).resume("go", msgs)
-    assert llm.seen[0][-1] == {"role": "user", "content": "go"}
+    assert llm.seen[0][-1]["role"] == "user" and llm.seen[0][-1]["content"].startswith("go\n\n(system note)")   # the request plus the voice reminder
 
 
 def make_agents(*scripts):
@@ -232,6 +232,8 @@ def test_regular_task_files_each_item_and_forgets_the_conversation(tmp_path, mon
             self.messages, self.llm = [], object()
 
         def run(self, prompt, **kw):
+            assert prompt == "find cool github projects"           # the user's words alone; the round note is a hint
+            prompt = f"{prompt}\n\n{kw['hints']}"
             seen_prompts.append(prompt)
             n = len(seen_prompts)
             page = "x" * 900 if n != 2 else "Error: blocked"        # item 2 fails: no real page came back

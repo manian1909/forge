@@ -1,0 +1,204 @@
+"""Research jobs done by code (research.py), and the agent checks that came out of jobs 47 and 49."""
+
+import json
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from assistant import research, skills, tasks
+from assistant.agent import EXAMPLE_MSG, Agent, cut_bot_tail
+from assistant.prompts import VOICE_NOTE
+from assistant.tools import Toolbox
+
+@pytest.fixture(autouse=True)
+def _temp_is_not_appdata(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))     # pytest's temp folder lives under the real one, which is never written to
+
+
+JOB_47 = "Run a regular job to find all relevant info about these 2 projects and write them in a doc  ,keep surfing on internet"
+
+
+class Script:
+    """A model that replays fixed replies and records what it was sent."""
+
+    def __init__(self, *replies):
+        self.replies, self.seen = list(replies), []
+
+    def chat(self, messages, tools=None, on_token=None, deadline=None):
+        self.seen.append([dict(m) for m in messages])
+        return self.replies.pop(0), {}
+
+
+def say(text):
+    return {"role": "assistant", "content": text}
+
+
+def call(name, **args):
+    return {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function",
+                                                                 "function": {"name": name, "arguments": json.dumps(args)}}]}
+
+
+def test_which_requests_are_research_and_which_ask_back():
+    assert research.applies(JOB_47) and research.applies("research the projects described in 'C:\\x\\a.md'")
+    assert not research.applies("find internships above 50k and save them in an excel")     # rows in a sheet: not this path
+    assert not research.applies("make a word doc about my day")
+    assert research.question(JOB_47).startswith("Which projects do you mean?")              # points at something not given
+    assert research.question("research these 2 projects: Crux Finder and Agentic Courtroom") == ""
+    assert research.question("research vector databases on the web") == ""
+
+
+def test_a_request_for_a_repeating_job_in_words_is_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    assert tasks.add(JOB_47)["regular"] and not tasks.add("what is 2+2")["regular"]
+
+
+def test_the_pointing_request_is_answered_with_a_question_and_no_model(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    done = tasks.run_one(tasks.add(JOB_47), lambda: 1 / 0, None, lambda m: None, results_dir=tmp_path / "results")
+    assert done["status"] == "failed" and done["answer"].startswith("Which projects do you mean?")
+
+
+def _job(tmp_path, regular=False):
+    repo = tmp_path / "new repo"
+    repo.mkdir()
+    (repo / "p1.md").write_text("# Crux Finder\nfinds the crux of a disagreement between papers", encoding="utf-8")
+    (repo / "p2.md").write_text("# Courtroom\nagents argue a purchase dispute", encoding="utf-8")
+    prompt = (f"I want you to research the projects described in these two files: '{repo / 'p1.md'}' and '{repo / 'p2.md'}'. "
+              f"Create a new file named 'research.txt' in '{repo}' and save your final summary there.")
+    return tasks.add(prompt, regular=regular), repo
+
+
+def _fakes(searched):
+    def plan(text):
+        name = "Crux Finder" if "Crux" in text else "Agent Courtroom"
+        return json.dumps({"name": name, "summary": f"{name} does a thing.", "queries": [f"{name} q1", f"{name} q2"]})
+
+    def search(query):
+        searched.append(query)
+        return [f"https://x.org/{query.replace(' ', '-')}/{i}" for i in (1, 2)]
+
+    def judge(text):
+        return json.dumps({"relevant": text.count("/1)") == 1, "title": "Tool " + text.split("PAGE (")[1].split(")")[0][-9:],
+                           "kind": "tool", "what": "It does the same thing.", "relation": "Close, but closed source."})
+    return dict(plan=plan, search=search, judge=judge, fetch=lambda url: "page text " * 80)
+
+
+def test_a_round_reads_the_files_searches_judges_and_writes_the_named_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    (task, repo), searched, log = _job(tmp_path), [], []
+    assert research.run_round(task, tmp_path / "results", log.append, **_fakes(searched)) == 2
+    assert searched == ["Crux Finder q1", "Agent Courtroom q1"]                       # one search per file, never the same one twice
+    text = (repo / "research.txt").read_text(encoding="utf-8")                   # the file and folder the request named (a path with a space)
+    assert "# Crux Finder" in text and "# Agent Courtroom" in text and text.count("What it is:") == 2 and "/2" not in text
+    assert research.run_round(task, tmp_path / "results", log.append, **_fakes(searched)) == 2
+    assert searched[2:] == ["Crux Finder q2", "Agent Courtroom q2"] and len(task["research"]["found"]) == 4
+    saved = tasks.load(task["id"])
+    assert saved["doc_file"] == str(repo / "research.txt") and len(saved["research"]["seen"]) == 8      # a restart carries on from here
+    assert research.answer(task).startswith(f"Done, it's saved in {repo / 'research.txt'}")
+
+
+def test_out_of_searches_it_asks_for_new_ones_and_a_bad_form_drops_only_that_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    (task, repo), searched = _job(tmp_path), []
+    fakes = _fakes(searched)
+    research.run_round(task, None, lambda m: None, **fakes)
+    research.run_round(task, None, lambda m: None, **fakes)
+    fakes["plan"] = lambda text: json.dumps({"name": "x", "summary": "y", "queries": ["Crux Finder q1", "a new angle"]})
+    fakes["judge"] = lambda text: "not json"
+    assert research.run_round(task, None, lambda m: None, **fakes) == 0
+    assert searched[4:] == ["a new angle", "Crux Finder q1"] and len(task["research"]["found"]) == 4   # a topic never repeats its own search
+
+
+def test_no_named_file_goes_to_the_results_folder_as_word_when_a_doc_is_asked(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    task = tasks.add("research vector databases on the web and write it in a doc")
+    out = research.out_path(task, tmp_path / "results")
+    assert out.parent == tmp_path / "results" and out.suffix == ".docx"
+    research.run_round(task, tmp_path / "results", lambda m: None, **_fakes([]))
+    from docx import Document
+    assert any("Similar work found" in p.text for p in Document(out).paragraphs)
+
+
+def test_a_one_off_research_job_runs_its_rounds_and_ends_with_the_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    task, repo = _job(tmp_path)
+    fakes = _fakes([])
+    real = research.run_round
+    monkeypatch.setattr(research, "run_round", lambda t, d, log, llm=None, between=None, sleep=None: real(t, d, log, between=between, **fakes))
+
+    class NoAgent:
+        llm, messages = object(), []
+    done = tasks.run_one(task, NoAgent, None, lambda m: None, results_dir=tmp_path / "results", sleep=lambda s: None)
+    assert done["status"] == "done" and tasks.stats_of(done)["rounds"] == research.ROUNDS and len(done["research"]["found"]) == 4
+    assert "research.txt" in done["answer"] and (repo / "research.txt").is_file()
+    from assistant import wa_inbox
+    assert wa_inbox.candidate_paths(done)[0] == str(repo / "research.txt")       # so the phone gets the file even with a space in its path
+
+
+# ---------------------------------------------------------------- the agent checks
+def _word_notes():
+    return skills.render([skills.load_skills()["word"]])
+
+
+def test_the_skill_example_run_as_it_stands_is_refused_and_real_content_runs():
+    notes = _word_notes()
+    recipe = notes.split("```python\n")[1].split("```")[0]
+    box = Toolbox(tempfile.mkdtemp())
+    llm = Script(call("run_python", code=recipe.replace('("Pen", "2", "1.50")', '["Pen", "2", "1.50"]')), say("Which projects?"))
+    out, _ = Agent(llm, box, confirm=None, verify_code=False).run("write these 2 projects in a doc", hints=notes)
+    assert out == "Which projects?" and llm.seen[1][-1]["content"].startswith(EXAMPLE_MSG)
+    assert not (box.workspace / "letter.docx").exists()                          # the sample file was never made
+    real = ('from docx import Document\nd = Document()\nd.add_heading("Crux Finder", level=0)\n'
+            'd.add_paragraph("It finds the crux of a disagreement.")\nd.save("crux.docx")\nprint("saved crux.docx")')
+    llm = Script(call("run_python", code=real), say("saved crux.docx"))
+    Agent(llm, box, confirm=None, verify_code=False).run("write about crux finder in a doc", hints=notes)
+    assert (box.workspace / "crux.docx").exists()
+
+
+def test_recipes_that_make_their_own_sample_data_may_run_as_written():
+    assert "only shows the shape" not in skills.render([skills.load_skills()["excel_budget"]])
+    assert "only shows the shape" in _word_notes()
+
+
+def test_a_folder_the_user_wrote_in_the_request_needs_no_second_yes(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    target, other = tmp_path / "new_repo", tmp_path / "new"
+    target.mkdir()
+    other.mkdir()
+    box = Toolbox(tmp_path / "ws", sandbox=tmp_path / "ws")
+    asked = []
+    refuse = lambda name, args: asked.append(name) or False                      # a background job: nobody answers
+    llm = Script(call("write_file", path=str(target / "research.txt"), content="findings"), say("saved"),
+                 call("write_file", path=str(other / "x.txt"), content="no"), say("not saved"))
+    agent = Agent(llm, box, confirm=refuse, verify_code=False, faithful=False)
+    agent.run(f"save your summary as research.txt in '{target}'")
+    assert (target / "research.txt").read_text(encoding="utf-8") == "findings" and asked == []
+    agent.run(f"save your summary as research.txt in '{target}'")                # a different folder is still asked about
+    assert not (other / "x.txt").exists() and asked == ["write_file"]
+
+
+def test_the_voice_reminder_rides_on_every_call_and_is_never_stored():
+    llm = Script(call("list_dir", path="."), say("Here you go. Let me know if you need any further assistance or adjustments."))
+    agent = Agent(llm, Toolbox(tempfile.mkdtemp()), confirm=None)
+    out, _ = agent.run("what's in my folder")
+    assert all(seen[-1]["content"].endswith(VOICE_NOTE) for seen in llm.seen) and llm.seen[1][-1]["role"] == "tool"
+    assert not any(VOICE_NOTE in (m.get("content") or "") for m in agent.messages)
+    assert out == "Here you go." == agent.messages[-1]["content"]                # the customer-service sign-off is cut
+
+
+def test_only_a_sign_off_is_cut():
+    assert cut_bot_tail("It costs 1.50 now. I hope this helps!") == "It costs 1.50 now."
+    assert cut_bot_tail("Done, saved it.\nFeel free to ask if you have any questions.") == "Done, saved it."
+    assert cut_bot_tail("Let me know which one you want?") == "Let me know which one you want?"
+    assert cut_bot_tail("I hope this helps!") == "I hope this helps!"            # never an empty reply
+
+
+def test_addresses_in_a_repeating_jobs_round_note_are_not_the_users(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    task = tasks.add("find cool github projects", regular=True)
+    task["used_pages"] = ["https://github.com/a/b"]
+    assert "https://github.com/a/b" in tasks.round_note(task) and tasks.turn_prompt(task).startswith("find cool github projects\n\n(Repeating job.")
+    llm = Script(say("ITEM: x"))
+    Agent(llm, Toolbox(tempfile.mkdtemp()), confirm=None).run(task["prompt"], hints=tasks.round_note(task))
+    assert len(llm.seen) == 1                                                    # not sent back to "fetch the URL you gave"
