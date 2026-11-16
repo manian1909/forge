@@ -142,7 +142,7 @@ def chats(page, limit=15):
         parts = [x.strip() for x in rows.nth(i).inner_text().splitlines() if x.strip()]
         if parts:
             out.append(format_chat_row(parts))
-    return "\n".join(out) or "(no chats found)"
+    return ("Recent chats, newest first (the first line is the latest message):\n" + "\n".join(out)) if out else "(no chats found)"
 
 
 TIME_RE = re.compile(r"\d{1,2}:\d\d( ?[ap]m)?|yesterday|\w+day|\d+/\d+/\d+", re.I)
