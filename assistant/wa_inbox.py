@@ -260,7 +260,8 @@ RELOAD_S = 6 * 3600       # the browser is reopened now and then so Chrome's mem
 LOW_MB, OK_MB = 500, 900      # free RAM below the first closes the browser; it comes back above the second. Below the
                               # standby governor's pause (1.2 GB), which unloads the model first: the inbox must keep listening
 LOGIN_BACKOFF = 600       # seconds to wait after "WhatsApp is not linked" before looking again
-FAST = 5                  # seconds between looks while a question waits for your yes
+STUCK_S = 900             # a look that takes longer than this is hung (the longest honest one is a 10 minute upload)
+FAST = 5                 # seconds between looks while a question waits for your yes
 
 
 def open_self_chat(page, number):
@@ -306,16 +307,37 @@ class Browser:
         self.stack.close()
 
 
+def kill_profile_chrome():
+    """Kill the Chrome that runs on Jarvis's WhatsApp profile (found by its profile folder, so never the user's own Chrome).
+    A Playwright call that hangs cannot be stopped from another thread; without its browser it fails and the poller goes on."""
+    import subprocess
+    from . import whatsapp
+    find = (f"Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object {{ $_.CommandLine -like '*{whatsapp.profile_dir()}*' }} | "
+            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }")
+    subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, timeout=120)
+
+
 class Poller:
     """Every `every` seconds: read the self chat, queue requests, send what is in the outbox. It keeps its browser open
     between looks and lets go of it when another WhatsApp action (whatsapp.session) asks, or when RAM runs low."""
 
-    def __init__(self, number, say, bases=(), every=WA_EVERY, make_browser=Browser, sleep=time.sleep, free_mb=None):
+    def __init__(self, number, say, bases=(), every=WA_EVERY, make_browser=Browser, sleep=time.sleep, free_mb=None, kill=kill_profile_chrome):
         if free_mb is None:
             from .governor import free_mb
         self.number, self.say, self.bases, self.every = number, say, list(bases), every
         self.make_browser, self.sleep, self.free_mb = make_browser, sleep, free_mb
         self.browser, self.low, self.said_login, self.was_low = None, False, False, False
+        self.busy_since, self.kill = None, kill
+
+    def unstick(self):
+        """Called from a second thread: a look that has run for STUCK_S holds the browser (and its lock) for ever, so
+        its Chrome is killed. That happened on 2026-11-16: no phone request was read and no chat could be opened for hours."""
+        if self.busy_since and time.time() - self.busy_since > STUCK_S:
+            self.say("whatsapp poll: a look has been stuck for 15 minutes; closing its browser so it starts again")
+            self.busy_since = None
+            self.kill()
+            return True
+        return False
 
     def interval(self):
         return FAST if approval_path().exists() else self.every
@@ -385,7 +407,10 @@ class Poller:
         while not stop():
             delay = self.every
             try:
-                if self.tick() == "yielded":
+                self.busy_since = time.time()
+                state = self.tick()
+                self.busy_since = None
+                if state == "yielded":
                     while whatsapp.someone_wants_it():           # not before they are done, or this would win the lock back
                         self.sleep(2)
                     continue
@@ -399,9 +424,18 @@ class Poller:
             except Exception as e:  # noqa: BLE001 - a page that changed, Chrome that died, the lock busy: say it and go on
                 self.say(f"whatsapp poll failed: {type(e).__name__}: {str(e).splitlines()[0][:150] if str(e) else ''}")
                 self.close()
+            self.busy_since = None
             self.rest(delay)
         self.close()
 
 
 def poll_forever(say, number, bases=()):
-    Poller(number, say, bases).run()
+    import threading
+    poller = Poller(number, say, bases)
+
+    def watch():
+        while True:
+            time.sleep(30)
+            poller.unstick()
+    threading.Thread(target=watch, daemon=True).start()
+    poller.run()

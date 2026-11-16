@@ -28,7 +28,7 @@ EXAMPLE_MSG = ("Not run. This is the example from the skill notes, still with it
 ANY_CODE_RE = re.compile(r"```\w*[ \t]*\n(.*?)```", re.S)
 # the last sentence of a reply when it is a customer-service sign-off; it is cut by code, since asking the model again costs a minute
 BOT_TAIL_RE = re.compile(r"(?:(?<=[.!?\n])|^)[^.!?\n]*\b(?:further assistance|any further|anything else I can|any (?:other |more )?questions|"
-                         r"hope this helps|happy to help|feel free to ask|do(?:n't| not) hesitate)\b[^.!?\n]*[.!?]?\s*$", re.I)
+                         r"hope this helps|happy to help|let me know if|feel free to ask|do(?:n't| not) hesitate)\b[^.!?\n]*[.!?]?\s*$", re.I)
 
 
 def shape_recipes(content, user_text):
@@ -302,7 +302,7 @@ class Agent:
 
     def _loop(self, user_text, on_token, on_tool, on_result, on_verify, on_retry):
         all_stats = []
-        used_tools, tainted, last_run = False, False, None
+        used_tools, tainted, last_run, last_error = False, False, None, None
         nudges = faith_nudges = verify_rounds = 0
         tested_ok, verified, pending = False, set(), None
         user_wants_action = bool(ACTION_RE.search(user_text))
@@ -367,6 +367,9 @@ class Agent:
                     if on_retry:
                         on_retry("you gave a URL and it was not fetched")
                     continue
+                tail = text.strip()[-250:]
+                if last_error and ANNOUNCE_RE.search(tail) and not tail.endswith("?"):
+                    text = message["content"] = f"That didn't work: {last_error}"      # still promising after the pushes: the tool's own error is the honest answer
                 code = "\n\n".join(CODE_BLOCK_RE.findall(text))
                 digest = hashlib.sha1(code.encode()).hexdigest()
                 if self.verify_code and code.strip() and not tested_ok and verify_rounds < 3 and digest not in verified:
@@ -429,6 +432,8 @@ class Agent:
                         if name == "run_python" and tool_succeeded(result) and (
                                 "printed nothing" not in result or "assert" in args.get("code", "")):
                             tested_ok = True
+                failed = re.search(r"(?:^|\] )Error: (.+)", result[:500])
+                last_error = failed.group(1).strip() if failed else None
                 if name == "fetch_url":
                     fetched = True
                 if args and (name == "run_python" and len(args.get("code", "")) > 60 or name == "write_file" and str(

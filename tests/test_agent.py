@@ -252,3 +252,11 @@ def test_a_bare_promise_with_no_tool_call_is_sent_back_to_do_it():
     assert "did not perform" in last_user_note(llm, 1) and out == "nothing in there yet"
     llm = Script(say("haha let me know how the exam goes!"))            # chat, not a promise of work
     assert agent(llm).run("wish me luck")[0].startswith("haha") and len(llm.seen) == 1
+
+
+def test_a_promise_after_a_failed_tool_ends_with_the_real_error():
+    llm = Script(call("read_file", path="ghost.txt"), say("Okay, I'll check that file for you."), say("Let me try again!"), say("I'll get it now."))
+    out, _ = agent(llm).run("what does ghost.txt say")
+    assert out.startswith("That didn't work:") and "ghost.txt" in out
+    llm = Script(say("All sorted. Let me know if you want more!"))
+    assert agent(llm).run("thanks")[0] == "All sorted."

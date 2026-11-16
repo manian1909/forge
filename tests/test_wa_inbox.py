@@ -524,3 +524,14 @@ def test_the_steps_note_is_given_for_ordered_requests_only():
     names = lambda text: [s.name for s in skills.match(text, skills.load_skills())]
     assert "steps" in names(MESSY) and "steps" in names("open excel, then make a chart") and "steps" in names("do a and then b")
     assert "steps" not in names("lock my pc") and "steps" not in names("what is 2+2")
+
+
+def test_a_look_that_hangs_gets_its_browser_killed_once():
+    import time
+    killed, said = [], []
+    p = wa_inbox.Poller("9000000002", said.append, kill=lambda: killed.append(1))
+    assert not p.unstick()                                   # idle
+    p.busy_since = time.time() - 60
+    assert not p.unstick()                                   # a slow look is left alone
+    p.busy_since = time.time() - wa_inbox.STUCK_S - 1
+    assert p.unstick() and killed == [1] and not p.unstick() and "stuck" in said[0]
