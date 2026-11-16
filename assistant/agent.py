@@ -28,7 +28,7 @@ EXAMPLE_MSG = ("Not run. This is the example from the skill notes, still with it
 ANY_CODE_RE = re.compile(r"```\w*[ \t]*\n(.*?)```", re.S)
 # the last sentence of a reply when it is a customer-service sign-off; it is cut by code, since asking the model again costs a minute
 BOT_TAIL_RE = re.compile(r"(?:(?<=[.!?\n])|^)[^.!?\n]*\b(?:further assistance|any further|anything else I can|any (?:other |more )?questions|"
-                         r"hope this helps|happy to help|let me know if|feel free to ask|do(?:n't| not) hesitate)\b[^.!?\n]*[.!?]?\s*$", re.I)
+                         r"hope this helps|happy to help|let me know(?= if|[.!]|$)|feel free to ask|do(?:n't| not) hesitate)\b[^.!?\n]*[.!?]?\s*$", re.I)
 
 
 def shape_recipes(content, user_text):
@@ -66,6 +66,25 @@ QUESTION_RE = re.compile(r"^\s*(how|what|why|when|where|which|who|is|are|does|do
 # "sure, let me check that for you." and nothing else: a promise of work that needs a tool, with no tool call in the whole turn
 PROMISE_RE = re.compile(r"\b(let me|i'll|i will|i'm going to|i am going to)\b[^.!?\n]{0,60}\b(check|look|find|search|open|read|"
                         r"fetch|get|grab|pull|send|run|start|list|retriev|us)(e|es|ing)?\b", re.I)
+STALL_RE = re.compile(r"\b(one sec|just a sec|a sec|a moment|on it|right away|let's get|hang on|hold on)\b", re.I)
+# Mistakes the stress run (bench/stress.py) showed again and again; each gets one push with the exact thing to fix.
+THINKING_RE = re.compile(r"\bthe user(?:'s)? (?:is|wants?|asked|said|provided|mentioned|needs?|has|might|probably)\b|^\s*okay, so i need to\b", re.I)
+NUDGE_THINKING = ("(system note) That was your private reasoning, not a reply, and the user saw it. Do not think aloud. Now either "
+                  "call the tool, or say your answer to the user directly in a few sentences.")
+AI_TALK_RE = re.compile(r"\b(as an ai|i(?:'m| am) (?:just |only )?an? (?:ai|chat ?bot|bot|language model|program|virtual assistant|machine)|"
+                        r"i(?:'m| am) not a (?:person|human)|how (?:can|may) i (?:assist|help) you)\b", re.I)
+ASKED_IF_AI_RE = re.compile(r"\b(ai|bot|robot|human|real|program|model|machine)\b", re.I)
+NUDGE_PERSONA = ("(system note) Stay yourself: you are the user's close friend, a young woman with her own day, moods and opinions. "
+                 "Say that again as her, in one or two casual sentences, with no talk of being a bot, a program or 'assisting'.")
+WORDS_RE = re.compile(r"\bexactly (\d+) words?\b|\b(?:one word only|only one word|in one word)\b", re.I)
+NUDGE_WORDS = ("(system note) That was {got} words; the user asked for exactly {want}. Reply again with exactly {want} "
+               "word(s) and nothing else.")
+WANTS_NUMBER_RE = re.compile(r"\b(give (?:me )?a number|what are the odds|percent chance|how likely|probability)\b", re.I)
+# "couldn't find it" after a search alone: a search returns links and one-line snippets, no page was read
+GAVE_UP_RE = re.compile(r"\b(could ?n[o']t|can(?:'|no)?t|unable|did ?n[o']t|do(?:es)? ?n[o']t|not (?:finding|providing|able)|no (?:specific|exact)|"
+                        r"placeholders?|check (?:those|these|the) links|different (?:search|approach))\b", re.I)
+NUDGE_PAGE = ("(system note) You only searched, and a search shows links, not what the pages say. I opened the first result:\n"
+              "{url}\n{page}\n\nAnswer the user's question from this page now. If the answer is not on it, say so plainly.")
 CLAIM_RE =re.compile(r"\b(done|locked|locking|playing|opened|started|shutting|restarting|i(?:'ve| have)|just press|press (?:the )?(?:windows|win))\b", re.I)
 NUDGE_EMPTY = "(system note) Your reply was empty. Answer the user's request now."
 NUDGE_CUT = ("(system note) Your last reply was cut off because it was too long, so nothing ran. Do the job in smaller steps: write a short script (under 40 lines) that does one part, run it, then continue. Use the helper module named in the notes if there is one.")
@@ -88,14 +107,9 @@ NUDGE_REFUSAL = ("(system note) Do not refuse. The user wants an answer. Give yo
 NUDGE_SHOW_CODE = ("(system note) The user asked to see the code. Put the full final code in your reply now, in a code block, "
                    "followed by the real output you got when you ran it.")
 CODE_SHOWN_RE = re.compile(r"```\w*\n(?:(?!```)[\s\S])*?(?:\bdef |\bclass |\bimport |\bfunction |#include|\bpublic |\bfunc |\bfn )")
-WANTS_CODE_RE = re.compile(r"\b(show|display|print|give|paste|send)\b[^.?!]{0,60}\b(code|script|program|function)\b|\bcode here\b", re.I)
+WANTS_CODE_RE = re.compile(r"\b(show|display|print|give|paste|send|write|implement|code up)\b[^.?!]{0,60}\b(code|script|program|function)\b|\bcode here\b", re.I)
 NUDGE_URL = ("(system note) The user gave you this address: {url}. You have not fetched it. Call fetch_url on it now and answer from "
              "what it really returns. Never describe a page you have not fetched.")
-# a search returns links and one-line snippets; "couldn't find it" after a search alone means no page was read
-NOT_FOUND_RE = re.compile(r"\b(could ?n[o']t|can(?:'|no)t|did ?n[o']t|do(?:es)? ?n[o']t|unable to|no (?:specific|exact))\b[^.!?\n]{0,60}"
-                          r"\b(find|provide|show|give|mention|have|locate|info|information|details)", re.I)
-NUDGE_OPEN = ("(system note) You only searched. A search shows links, not what the pages say. Call fetch_url on the most "
-              "promising link from the results now and answer from that page.")
 NUDGE_NO_PRINT =("(system note) Your last run_python call printed nothing, so the figures in your answer did not come from "
                   "the tool. Re-run the code with print() around the result and report what it really prints.")
 NUDGE_MISMATCH = ("(system note) Your answer does not match what the last tool call returned:\n{output}\n"
@@ -217,14 +231,27 @@ class Agent:
         return self.messages[:-1] + [{**last, "content": f"{last['content']}\n\n{note}"}]
 
     # ------------------------------------------------------------ safety nets
-    def _nudge_for(self, text, used_tools, nudges, cut=False, wants_desktop=False):
+    def _nudge_for(self, text, used_tools, nudges, cut=False, wants_desktop=False, user_text=""):
         if not self.nudge or nudges >= 2:
             return None
         if not text.strip():
             return NUDGE_CUT if cut else NUDGE_EMPTY
         if self.no_refuse and not used_tools and is_refusal(text):
             return NUDGE_REFUSAL
+        if "```" not in text and THINKING_RE.search(text[:400]):
+            return NUDGE_THINKING
+        if not used_tools:
+            if AI_TALK_RE.search(text) and not ASKED_IF_AI_RE.search(user_text):
+                return NUDGE_PERSONA
+            asked = WORDS_RE.search(user_text)
+            want, got = int(asked.group(1) or 1) if asked else 0, len(re.findall(r"[\w'’-]+", text))
+            if asked and got != want:
+                return NUDGE_WORDS.format(got=got, want=want)
+            if self.no_refuse and WANTS_NUMBER_RE.search(user_text) and not re.search(r"\d", text):
+                return NUDGE_REFUSAL
         tail = text.strip()[-250:]
+        if not used_tools and len(text) < 200 and STALL_RE.search(tail) and not tail.endswith("?"):
+            return NUDGE_ACT         # "Okay, let's get Spotify open for you. I'll just need a moment."
         if used_tools and (tail.endswith(":") or (ANNOUNCE_RE.search(tail) and not tail.endswith("?"))):
             return NUDGE_ACT
         if wants_desktop and not used_tools and (ANNOUNCE_RE.search(tail) or CLAIM_RE.search(tail)) and not tail.endswith("?"):
@@ -318,7 +345,7 @@ class Agent:
         before = self.toolbox.snapshot() if self.faithful else None
         failed_runs = {}
         urls = re.findall(r"https?://[^\s)>\"']+", user_text)
-        fetched = searched = False
+        fetched, last_search = False, ""
         wrote_code = False
         wants_code = bool(WANTS_CODE_RE.search(user_text))
         recipes = [r for m in self.messages if m["role"] == "user" for r in shape_recipes(m.get("content") or "", user_text)]
@@ -347,13 +374,29 @@ class Agent:
                     self.messages[-1]["content"] = final
                     return final, all_stats
                 pending = None
-                note = self._nudge_for(text, used_tools, nudges, cut=stats.get("finish") == "length", wants_desktop=wants_desktop)
+                link = re.search(r"https?://[^\s)>\"']+", last_search)
+                if self.nudge and link and not fetched and (GAVE_UP_RE.search(text) or ANNOUNCE_RE.search(text.strip()[-250:])):
+                    fetched, url = True, link.group(0)       # code opens the page: asking the model to gets another search
+                    budget += 2
+                    if on_tool:
+                        on_tool("fetch_url", {"url": url})
+                    page = self.toolbox.call("fetch_url", {"url": url})
+                    if on_result:
+                        on_result("fetch_url", page)
+                    self.messages.append({"role": "user", "content": NUDGE_PAGE.format(url=url, page=page[:6000])})
+                    if on_retry:
+                        on_retry("it only searched, so the first result was opened for it")
+                    continue
+                note = self._nudge_for(text, used_tools, nudges, cut=stats.get("finish") == "length", wants_desktop=wants_desktop,
+                                       user_text=user_text)
                 if note is not None:
                     nudges += 1
                     budget += 1
                     self.messages.append({"role": "user", "content": note})
                     if on_retry:
-                        on_retry({NUDGE_REFUSAL: "that reply was a refusal", NUDGE_EMPTY: "that reply was empty", NUDGE_CUT: "that reply was cut off (too long)", NUDGE_ACT: "that reply said what it would do instead of doing it"}.get(note, "that reply stopped early"))
+                        on_retry({NUDGE_REFUSAL: "that reply dodged the question", NUDGE_EMPTY: "that reply was empty", NUDGE_CUT: "that reply was cut off (too long)",
+                                  NUDGE_ACT: "that reply said what it would do instead of doing it", NUDGE_THINKING: "it thought aloud instead of answering",
+                                  NUDGE_PERSONA: "it dropped the personality"}.get(note, "that reply did not fit what was asked"))
                     continue
                 note = self._unfaithful(text, last_run, before, user_wants_action, user_text) if faith_nudges < 2 else None
                 if note is not None:
@@ -367,13 +410,6 @@ class Agent:
                     self.messages.append({"role": "user", "content": NUDGE_SHOW_CODE})
                     if on_retry:
                         on_retry("you asked to see the code and the reply did not show it")
-                    continue
-                if self.faithful and searched and not fetched and faith_nudges < 2 and NOT_FOUND_RE.search(text):
-                    faith_nudges += 1
-                    budget += 2
-                    self.messages.append({"role": "user", "content": NUDGE_OPEN})
-                    if on_retry:
-                        on_retry("it only searched and gave up without opening a page")
                     continue
                 if self.faithful and urls and not fetched and faith_nudges < 2 and not text.startswith("(stopped"):
                     faith_nudges += 1
@@ -448,7 +484,8 @@ class Agent:
                             tested_ok = True
                 failed = re.search(r"(?:^|\] )Error: (.+)", result[:500])
                 last_error = failed.group(1).strip() if failed else None
-                searched = searched or name == "web_search"
+                if name == "web_search":
+                    last_search = result
                 if name == "fetch_url":
                     fetched = True
                 if args and (name == "run_python" and len(args.get("code", "")) > 60 or name == "write_file" and str(

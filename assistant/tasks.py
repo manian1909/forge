@@ -1149,6 +1149,9 @@ def _google_loop(say, every):
         try:
             sync_google(say)
         except Exception as e:  # noqa: BLE001 - offline or a bad token must not stop the worker; try again next time
+            if "refused the refresh token" in str(e):       # a revoked login never heals by itself: say it once, stop asking
+                say("google tasks: the login was revoked, so Google Tasks is off until the worker restarts with a new token")
+                return
             say(f"google tasks sync failed: {type(e).__name__}: {str(e)[:150]}")
         time.sleep(every)
 

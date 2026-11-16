@@ -3,6 +3,7 @@
     python -m bench.stress                    # run (or carry on from the last finished case)
     python -m bench.stress --limit 100        # only the next 100 cases
     python -m bench.stress --only whatsapp,web
+    python -m bench.stress --rerun-failed     # run the failed cases again (after a fix), keeping the passed ones
     python -m bench.stress --report           # just rebuild report.md
     python -m bench.stress --fresh            # forget this run and start over
     python -m bench.stress --count            # how many cases per category
@@ -380,6 +381,7 @@ def main():
     p.add_argument("--limit", type=int, default=0, help="stop after this many new cases")
     p.add_argument("--report", action="store_true")
     p.add_argument("--fresh", action="store_true")
+    p.add_argument("--rerun-failed", action="store_true")
     p.add_argument("--count", action="store_true")
     a = p.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -402,6 +404,10 @@ def main():
     ws.mkdir(parents=True, exist_ok=True)
     results = out_dir / "results.jsonl"
     done = load_results(results)
+    if a.rerun_failed:          # the file is the state, so the failed lines are taken out of it
+        done = {i: r for i, r in done.items() if r["ok"]}
+        results.write_text("".join(json.dumps(r, ensure_ascii=False) + "
+" for r in done.values()), encoding="utf-8")
     if a.report:
         write_report(out_dir, done, len(cases), model)
         print(f"wrote {out_dir / 'report.md'}")

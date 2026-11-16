@@ -262,11 +262,23 @@ def test_a_promise_after_a_failed_tool_ends_with_the_real_error():
     assert agent(llm).run("thanks")[0] == "All sorted."
 
 
-def test_giving_up_after_a_search_alone_is_sent_back_to_open_a_page():
-    llm = Script(call("web_search", query="norvik k7 price"), say("Hmm, I couldn't find the exact price in the results."),
-                 call("fetch_url", url="https://shop.example/k7"), say("It's 7,431 rupees."))
+def test_giving_up_after_a_search_alone_gets_the_first_result_opened_by_code():
+    llm = Script(call("web_search", query="norvik k7 price"), say("Hmm, I couldn't find the exact price in the results."), say("It's 7,431 rupees."))
     a = agent(llm)
-    a.toolbox.web_search = lambda query: "1. Norvik K7\n   https://shop.example/k7"
+    a.toolbox.web_search = lambda query: "1. Norvik K7 https://shop.example/k7"
     a.toolbox.fetch_url = lambda url: "Price: 7,431 rupees"
     out, _ = a.run("look up the price of the norvik k7")
-    assert "only searched" in last_user_note(llm, 2) and out == "It's 7,431 rupees."
+    assert "https://shop.example/k7" in last_user_note(llm, 2) and "7,431" in last_user_note(llm, 2) and out == "It's 7,431 rupees."
+
+
+def test_pushes_for_stalling_thinking_aloud_bot_talk_word_counts_and_a_missing_number():
+    for request, bad, good, note in [
+            ("i need spotify open", "Okay, let's get Spotify open for you. I'll just need a moment.", "Opening it now", "did not perform"),
+            ("fix my day", "Okay, so I need to figure out what the user is asking for here.", "aw, what happened?", "private reasoning"),
+            ("how are you?", "I'm just a chatbot, but I'm here for you.", "sleepy but good, you?", "Stay yourself"),
+            ("describe rain in exactly 3 words", "Rain is wet and cold.", "Wet cold drops", "That was 5 words"),
+            ("what are the odds it rains? give a number", "It is hard to say for sure.", "about 40 percent, just a guess", "Do not refuse")]:
+        llm = Script(say(bad), say(good))
+        assert agent(llm).run(request)[0] == good and note in last_user_note(llm, 1), request
+    llm = Script(say("Yep, I'm an AI running on your laptop."))          # a sincere question gets the honest answer
+    assert agent(llm).run("are you an ai?")[0].startswith("Yep") and len(llm.seen) == 1
