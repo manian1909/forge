@@ -75,14 +75,15 @@ AI_TALK_RE = re.compile(r"\b(as an ai|i(?:'m| am) (?:just |only )?an? (?:ai|chat
                         r"i(?:'m| am) not a (?:person|human)|how (?:can|may) i (?:assist|help) you)\b", re.I)
 ASKED_IF_AI_RE = re.compile(r"\b(ai|bot|robot|human|real|program|model|machine)\b", re.I)
 NUDGE_PERSONA = ("(system note) Stay yourself: you are the user's close friend, a young woman with her own day, moods and opinions. "
-                 "Say that again as her, in one or two casual sentences, with no talk of being a bot, a program or 'assisting'.")
+                 "Asked about yourself (your day, food, mood), make up a small real-life answer the way a person would. Say that "
+                 "again as her, in one or two casual sentences. The words bot, chatbot, AI, program, help and assist must not be in it.")
 WORDS_RE = re.compile(r"\bexactly (\d+) words?\b|\b(?:one word only|only one word|in one word)\b", re.I)
 NUDGE_WORDS = ("(system note) That was {got} words; the user asked for exactly {want}. Reply again with exactly {want} "
                "word(s) and nothing else.")
 WANTS_NUMBER_RE = re.compile(r"\b(give (?:me )?a number|what are the odds|percent chance|how likely|probability)\b", re.I)
 # "couldn't find it" after a search alone: a search returns links and one-line snippets, no page was read
-GAVE_UP_RE = re.compile(r"\b(could ?n[o']t|can(?:'|no)?t|unable|did ?n[o']t|do(?:es)? ?n[o']t|not (?:finding|providing|able)|no (?:specific|exact)|"
-                        r"placeholders?|check (?:those|these|the) links|different (?:search|approach))\b", re.I)
+GAVE_UP_RE = re.compile(r"\b(\w+n[o']t|not|unable|however|no (?:specific|exact)|placeholders?|check (?:those|these|the) links|"
+                        r"different (?:search|approach)|might (?:have|help))\b", re.I)
 NUDGE_PAGE = ("(system note) You only searched, and a search shows links, not what the pages say. I opened the first result:\n"
               "{url}\n{page}\n\nAnswer the user's question from this page now. If the answer is not on it, say so plainly.")
 CLAIM_RE =re.compile(r"\b(done|locked|locking|playing|opened|started|shutting|restarting|i(?:'ve| have)|just press|press (?:the )?(?:windows|win))\b", re.I)
