@@ -260,3 +260,13 @@ def test_a_promise_after_a_failed_tool_ends_with_the_real_error():
     assert out.startswith("That didn't work:") and "ghost.txt" in out
     llm = Script(say("All sorted. Let me know if you want more!"))
     assert agent(llm).run("thanks")[0] == "All sorted."
+
+
+def test_giving_up_after_a_search_alone_is_sent_back_to_open_a_page():
+    llm = Script(call("web_search", query="norvik k7 price"), say("Hmm, I couldn't find the exact price in the results."),
+                 call("fetch_url", url="https://shop.example/k7"), say("It's 7,431 rupees."))
+    a = agent(llm)
+    a.toolbox.web_search = lambda query: "1. Norvik K7\n   https://shop.example/k7"
+    a.toolbox.fetch_url = lambda url: "Price: 7,431 rupees"
+    out, _ = a.run("look up the price of the norvik k7")
+    assert "only searched" in last_user_note(llm, 2) and out == "It's 7,431 rupees."

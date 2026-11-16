@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from .llm import TurnTimeout
-from .prompts import SYSTEM_PROMPT, VOICE_NOTE
+from .prompts import RESULT_NOTE, SYSTEM_PROMPT, VOICE_NOTE
 from .skills import SHAPE_ONLY
 from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_only_shell, file_via_shell,
                     allow_folder, always_ask, needs_confirmation, new_write_folder)
@@ -64,8 +64,8 @@ DESKTOP_RE = re.compile(r"\b(lock|shut ?down|restart|reboot|hibernate|sign out|l
                         r"\b(pc|laptop|computer)\b.*\bsleep\b|\bsleep\b.*\b(pc|laptop|computer)\b", re.I)
 QUESTION_RE = re.compile(r"^\s*(how|what|why|when|where|which|who|is|are|does|do|did|should)\b", re.I)   # "how do I lock my pc?" asks, it does not order
 # "sure, let me check that for you." and nothing else: a promise of work that needs a tool, with no tool call in the whole turn
-PROMISE_RE = re.compile(r"\b(let me|i'll|i will|i'm going to|i am going to)\b[^.!?\n]{0,40}\b(check|look|find|search|open|read|"
-                        r"fetch|get|grab|pull|send|run)\b", re.I)
+PROMISE_RE = re.compile(r"\b(let me|i'll|i will|i'm going to|i am going to)\b[^.!?\n]{0,60}\b(check|look|find|search|open|read|"
+                        r"fetch|get|grab|pull|send|run|start|list|retriev|us)(e|es|ing)?\b", re.I)
 CLAIM_RE =re.compile(r"\b(done|locked|locking|playing|opened|started|shutting|restarting|i(?:'ve| have)|just press|press (?:the )?(?:windows|win))\b", re.I)
 NUDGE_EMPTY = "(system note) Your reply was empty. Answer the user's request now."
 NUDGE_CUT = ("(system note) Your last reply was cut off because it was too long, so nothing ran. Do the job in smaller steps: write a short script (under 40 lines) that does one part, run it, then continue. Use the helper module named in the notes if there is one.")
@@ -91,7 +91,12 @@ CODE_SHOWN_RE = re.compile(r"```\w*\n(?:(?!```)[\s\S])*?(?:\bdef |\bclass |\bimp
 WANTS_CODE_RE = re.compile(r"\b(show|display|print|give|paste|send)\b[^.?!]{0,60}\b(code|script|program|function)\b|\bcode here\b", re.I)
 NUDGE_URL = ("(system note) The user gave you this address: {url}. You have not fetched it. Call fetch_url on it now and answer from "
              "what it really returns. Never describe a page you have not fetched.")
-NUDGE_NO_PRINT = ("(system note) Your last run_python call printed nothing, so the figures in your answer did not come from "
+# a search returns links and one-line snippets; "couldn't find it" after a search alone means no page was read
+NOT_FOUND_RE = re.compile(r"\b(could ?n[o']t|can(?:'|no)t|did ?n[o']t|do(?:es)? ?n[o']t|unable to|no (?:specific|exact))\b[^.!?\n]{0,60}"
+                          r"\b(find|provide|show|give|mention|have|locate|info|information|details)", re.I)
+NUDGE_OPEN = ("(system note) You only searched. A search shows links, not what the pages say. Call fetch_url on the most "
+              "promising link from the results now and answer from that page.")
+NUDGE_NO_PRINT =("(system note) Your last run_python call printed nothing, so the figures in your answer did not come from "
                   "the tool. Re-run the code with print() around the result and report what it really prints.")
 NUDGE_MISMATCH = ("(system note) Your answer does not match what the last tool call returned:\n{output}\n"
                   "Report the tool's actual result, or re-run it correctly if the tool call itself was wrong.")
@@ -205,9 +210,11 @@ class Agent:
     def _voiced(self):
         """The conversation as the model gets it: VOICE_NOTE under the newest user or tool message (a copy; nothing is stored)."""
         last = self.messages[-1]
-        if not self.voice or last["role"] not in ("user", "tool") or not isinstance(last.get("content"), str):
+        if not self.voice or last["role"] not in ("user", "tool") or not isinstance(last.get("content"), str) or \
+                last["content"].startswith("(system note)"):     # a push to act stands alone
             return self.messages
-        return self.messages[:-1] + [{**last, "content": f"{last['content']}\n\n{VOICE_NOTE}"}]
+        note = RESULT_NOTE if last["role"] == "tool" else VOICE_NOTE
+        return self.messages[:-1] + [{**last, "content": f"{last['content']}\n\n{note}"}]
 
     # ------------------------------------------------------------ safety nets
     def _nudge_for(self, text, used_tools, nudges, cut=False, wants_desktop=False):
@@ -222,7 +229,7 @@ class Agent:
             return NUDGE_ACT
         if wants_desktop and not used_tools and (ANNOUNCE_RE.search(tail) or CLAIM_RE.search(tail)) and not tail.endswith("?"):
             return NUDGE_ACT         # "Okay, I'll lock your PC" with no tool call would end the job as done
-        if not used_tools and len(text) < 300 and PROMISE_RE.search(tail) and not tail.endswith("?"):
+        if not used_tools and PROMISE_RE.search(tail) and not tail.endswith("?"):
             return NUDGE_ACT
         return None
 
@@ -311,7 +318,7 @@ class Agent:
         before = self.toolbox.snapshot() if self.faithful else None
         failed_runs = {}
         urls = re.findall(r"https?://[^\s)>\"']+", user_text)
-        fetched = False
+        fetched = searched = False
         wrote_code = False
         wants_code = bool(WANTS_CODE_RE.search(user_text))
         recipes = [r for m in self.messages if m["role"] == "user" for r in shape_recipes(m.get("content") or "", user_text)]
@@ -360,6 +367,13 @@ class Agent:
                     self.messages.append({"role": "user", "content": NUDGE_SHOW_CODE})
                     if on_retry:
                         on_retry("you asked to see the code and the reply did not show it")
+                    continue
+                if self.faithful and searched and not fetched and faith_nudges < 2 and NOT_FOUND_RE.search(text):
+                    faith_nudges += 1
+                    budget += 2
+                    self.messages.append({"role": "user", "content": NUDGE_OPEN})
+                    if on_retry:
+                        on_retry("it only searched and gave up without opening a page")
                     continue
                 if self.faithful and urls and not fetched and faith_nudges < 2 and not text.startswith("(stopped"):
                     faith_nudges += 1
@@ -434,6 +448,7 @@ class Agent:
                             tested_ok = True
                 failed = re.search(r"(?:^|\] )Error: (.+)", result[:500])
                 last_error = failed.group(1).strip() if failed else None
+                searched = searched or name == "web_search"
                 if name == "fetch_url":
                     fetched = True
                 if args and (name == "run_python" and len(args.get("code", "")) > 60 or name == "write_file" and str(

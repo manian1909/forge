@@ -8,7 +8,7 @@ import pytest
 
 from assistant import research, skills, tasks
 from assistant.agent import EXAMPLE_MSG, Agent, cut_bot_tail
-from assistant.prompts import VOICE_NOTE
+from assistant.prompts import RESULT_NOTE, VOICE_NOTE
 from assistant.tools import Toolbox
 
 @pytest.fixture(autouse=True)
@@ -182,7 +182,8 @@ def test_the_voice_reminder_rides_on_every_call_and_is_never_stored():
     llm = Script(call("list_dir", path="."), say("Here you go. Let me know if you need any further assistance or adjustments."))
     agent = Agent(llm, Toolbox(tempfile.mkdtemp()), confirm=None)
     out, _ = agent.run("what's in my folder")
-    assert all(seen[-1]["content"].endswith(VOICE_NOTE) for seen in llm.seen) and llm.seen[1][-1]["role"] == "tool"
+    assert llm.seen[0][-1]["content"].endswith(VOICE_NOTE) and llm.seen[1][-1]["role"] == "tool"
+    assert llm.seen[1][-1]["content"].endswith(RESULT_NOTE)          # after a tool: report what it really returned
     assert not any(VOICE_NOTE in (m.get("content") or "") for m in agent.messages)
     assert out == "Here you go." == agent.messages[-1]["content"]                # the customer-service sign-off is cut
 
