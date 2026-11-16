@@ -137,11 +137,28 @@ def find(prefix):
     return next((t for t in rows if t["id"] == prefix or t["id"].endswith(prefix)), None)
 
 
+def chat_busy_path():
+    return forge_home() / "chat.busy"
+
+
+def chat_busy():
+    """True while a terminal chat is working on a request (it writes its pid there; a crashed chat's file does not count)."""
+    try:
+        return pid_alive(int(chat_busy_path().read_text()))
+    except (OSError, ValueError):
+        return False
+
+
+def request_waiting():
+    """Something a repeating job must step aside for: a request typed in the terminal chat, or a queued one-off job."""
+    return chat_busy() or any(t["status"] in OPEN and not t.get("regular") for t in all_tasks())
+
+
 def next_task():
     """An interrupted task first (it was running when the worker stopped), then the oldest queued one."""
     rows = all_tasks()
     for regular in (False, True):       # a repeating job never ends, so it only gets the worker when nothing else waits
-        pool = [t for t in rows if bool(t.get("regular")) == regular]
+        pool = [t for t in rows if bool(t.get("regular")) == regular and not (regular and chat_busy())]
         found = next((t for t in pool if t["status"] == "running"), None) or next((t for t in pool if t["status"] == "queued"), None)
         if found:
             return found
@@ -728,7 +745,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         urgent()
 
     def urgent():
-        if task.get("regular") and any(t["status"] in OPEN and not t.get("regular") for t in all_tasks()):
+        if task.get("regular") and request_waiting():
             raise Yielded()             # a request is waiting: park this repeating job here and carry on with it later
 
     def check_in():
@@ -737,7 +754,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         urgent()
 
     def rest_interrupted():
-        return (load(task["id"]) or {}).get("status") == "cancelled" or any(t["status"] in OPEN and not t.get("regular") for t in all_tasks())
+        return (load(task["id"]) or {}).get("status") == "cancelled" or request_waiting()
 
     while True:
         agent = make_agent()
@@ -833,10 +850,10 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
             task["status"], task["answer"] = "done" if task["research"]["found"] else "failed", research.answer(task)
             log(task["status"])
             break
-        if use_research and task.get("wa") and filed and not task.get("delivered"):
-            from . import wa_inbox          # a repeating job never ends: the phone gets the first pass, the file keeps growing
-            wa_inbox.queue_message(research.answer(task) + "\n\nI'll keep adding to it.", [Path(task["doc_file"])] if task.get("doc_file") else [])
-            task["delivered"] = True
+        if use_research and filed:
+            first_to_phone(task, research.answer(task), task.get("doc_file"))
+        elif use_harvest and filed:
+            first_to_phone(task, f"First one saved: {task['items'][-1]}", task.get("sheet_file") or task.get("result_file"))
         if use_harvest or use_research:
             task["errors"] = 0
             for resting in (False, True):           # decide before the rest and again after it: a cancel made during the rest must not be saved over
@@ -919,7 +936,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                 note_reason(task, "")
                 add_item(task, answer, results_dir)
                 log(f"item {len(task['items'])} saved: {task['items'][-1]}")
-            if any(t["status"] in OPEN and not t.get("regular") for t in all_tasks()):
+                first_to_phone(task, f"First one saved: {task['items'][-1]}", task.get("sheet_file") or task.get("result_file"))
+            if request_waiting():
                 task["status"] = "queued"      # something else is waiting: step aside after this item, come back later
                 save(task)
                 return task
@@ -940,6 +958,14 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         task["result_file"] = str(write_result(task, results_dir))
         save(task)
     return task
+
+
+def first_to_phone(task, text, file=None):
+    """A repeating job never ends, so a job asked from the phone gets its first result once; the file keeps growing."""
+    if task.get("wa") and not task.get("delivered"):
+        from . import wa_inbox
+        wa_inbox.queue_message(f"{text}\n\nI'll keep adding to it.", [Path(file)] if file else [])
+        task["delivered"] = True
 
 
 class Cancelled(Exception):
@@ -1150,9 +1176,10 @@ def work(make_agent, hints_for, say, results_dir=None, once=False, idle=None, sl
             if task is None:
                 if once:
                     break
-                if was_busy and idle:
-                    idle()
-                was_busy = False
+                if not chat_busy():     # the terminal chat is using the model: do not unload it under it
+                    if was_busy and idle:
+                        idle()
+                    was_busy = False
                 sleep(5)
                 continue
             was_busy = True

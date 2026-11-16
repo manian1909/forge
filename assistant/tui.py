@@ -135,7 +135,7 @@ class Jarvis:
         self._status = None
         self._buf = []
         self._streamed = False
-        args.model = args.model or load_config().get("model", "forge")
+        args.model = args.model or load_config().get("model", "forge-open")
         self.llm = make_llm(args.url, args.model, args.temperature, args.llm_mode, args.providers,
                             log=lambda m: self.console.print(f"[dim]  [router] {m}[/dim]"))
         self.workspace = Path(args.workspace or default_folder()).resolve()
@@ -523,6 +523,7 @@ class Jarvis:
         self._streamed = False
         self.busy(True, "thinking")
         self.task_running = True
+        tasks.chat_busy_path().write_text(str(os.getpid()))     # a repeating background job steps aside until this is answered
         try:
             answer, stats = self.agent.run(text, on_token=self.on_token, on_tool=self.on_tool, on_result=self.on_result,
                                            on_verify=self.on_verify, on_retry=self.on_retry, hints=hints)
@@ -541,6 +542,8 @@ class Jarvis:
             self.task_running = False
             self.console.print(f"\n[red]error:[/red] {e}")
             return None
+        finally:
+            tasks.chat_busy_path().unlink(missing_ok=True)
         self.task_running = False
         self.end_text()
         self.busy(False)
@@ -1120,7 +1123,7 @@ def main(argv=None):
         args.workspace = "."
     if args.open or args.standard:
         save_config(model="forge-open" if args.open else "forge")
-    args.model = args.model or load_config().get("model", "forge")
+    args.model = args.model or load_config().get("model", "forge-open")
     if load_config().get("mode") == "auto" and not args.ask:
         args.yes = True  # your saved default (/default auto)
     console = Console(highlight=False)

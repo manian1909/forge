@@ -140,3 +140,14 @@ def test_unquoted_phone_requests_are_queued(monkeypatch):
         {"id": "a", "title": "jarvis play believer"}, {"id": "b", "title": "Jarvis: play believer"}, {"id": "c", "title": "jarvis yes"}]}))
     assert gtasks.prompts_waiting(lambda k: "x") == [("a", "@default", "play believer")]       # the answer and the yes/no reply are not requests
     assert tasks.GOOGLE_EVERY == 20
+
+
+def test_a_repeating_job_waits_while_the_terminal_chat_is_answering(tmp_path, monkeypatch):
+    import os
+    from assistant import tasks
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    regular = tasks.add("loop forever", regular=True)
+    tasks.chat_busy_path().write_text(str(os.getpid()))
+    assert tasks.request_waiting() and tasks.next_task() is None
+    tasks.chat_busy_path().write_text("999999999")            # a chat that crashed mid-answer does not block for ever
+    assert not tasks.request_waiting() and tasks.next_task()["id"] == regular["id"]
