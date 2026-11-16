@@ -406,8 +406,7 @@ def main():
     done = load_results(results)
     if a.rerun_failed:          # the file is the state, so the failed lines are taken out of it
         done = {i: r for i, r in done.items() if r["ok"]}
-        results.write_text("".join(json.dumps(r, ensure_ascii=False) + "
-" for r in done.values()), encoding="utf-8")
+        results.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in done.values()), encoding="utf-8")
     if a.report:
         write_report(out_dir, done, len(cases), model)
         print(f"wrote {out_dir / 'report.md'}")
