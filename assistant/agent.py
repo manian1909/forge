@@ -63,7 +63,10 @@ ANNOUNCE_RE = re.compile(r"\b(let me|let's|i'll|i will|i'm going to|i am going t
 DESKTOP_RE = re.compile(r"\b(lock|shut ?down|restart|reboot|hibernate|sign out|log (out|off)|play|launch|mute)\b|"
                         r"\b(pc|laptop|computer)\b.*\bsleep\b|\bsleep\b.*\b(pc|laptop|computer)\b", re.I)
 QUESTION_RE = re.compile(r"^\s*(how|what|why|when|where|which|who|is|are|does|do|did|should)\b", re.I)   # "how do I lock my pc?" asks, it does not order
-CLAIM_RE = re.compile(r"\b(done|locked|locking|playing|opened|started|shutting|restarting|i(?:'ve| have)|just press|press (?:the )?(?:windows|win))\b", re.I)
+# "sure, let me check that for you." and nothing else: a promise of work that needs a tool, with no tool call in the whole turn
+PROMISE_RE = re.compile(r"\b(let me|i'll|i will|i'm going to|i am going to)\b[^.!?\n]{0,40}\b(check|look|find|search|open|read|"
+                        r"fetch|get|grab|pull|send|run)\b", re.I)
+CLAIM_RE =re.compile(r"\b(done|locked|locking|playing|opened|started|shutting|restarting|i(?:'ve| have)|just press|press (?:the )?(?:windows|win))\b", re.I)
 NUDGE_EMPTY = "(system note) Your reply was empty. Answer the user's request now."
 NUDGE_CUT = ("(system note) Your last reply was cut off because it was too long, so nothing ran. Do the job in smaller steps: write a short script (under 40 lines) that does one part, run it, then continue. Use the helper module named in the notes if there is one.")
 NUDGE_ACT = "(system note) You described an action but did not perform it. Call the tool now, then report the real result."
@@ -219,6 +222,8 @@ class Agent:
             return NUDGE_ACT
         if wants_desktop and not used_tools and (ANNOUNCE_RE.search(tail) or CLAIM_RE.search(tail)) and not tail.endswith("?"):
             return NUDGE_ACT         # "Okay, I'll lock your PC" with no tool call would end the job as done
+        if not used_tools and len(text) < 300 and PROMISE_RE.search(tail) and not tail.endswith("?"):
+            return NUDGE_ACT
         return None
 
     def _unfaithful(self, text, last_run, before=None, wants_action=False, user_text=""):

@@ -244,3 +244,11 @@ def test_a_question_about_locking_is_not_pushed_to_act():
     llm = Script(say("Just press Windows and L."))
     out, _ = agent(llm).run("how do I lock my pc?")
     assert out == "Just press Windows and L." and len(llm.seen) == 1
+
+
+def test_a_bare_promise_with_no_tool_call_is_sent_back_to_do_it():
+    llm = Script(say("sure, let me check that for you."), call("list_dir", path="."), say("nothing in there yet"))
+    out, _ = agent(llm).run("show me the last message i got on my whatsapp")
+    assert "did not perform" in last_user_note(llm, 1) and out == "nothing in there yet"
+    llm = Script(say("haha let me know how the exam goes!"))            # chat, not a promise of work
+    assert agent(llm).run("wish me luck")[0].startswith("haha") and len(llm.seen) == 1
