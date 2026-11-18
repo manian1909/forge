@@ -305,3 +305,24 @@ def test_words_in_links_do_not_count_as_asking_for_an_action():
     from assistant.agent import ACTION_RE, LINKS_RE
     assert not ACTION_RE.search(LINKS_RE.sub(" ", "summarise https://blog.bench.test/a"))
     assert ACTION_RE.search(LINKS_RE.sub(" ", "run test.py"))
+
+
+def test_tools_are_gated_by_the_request():
+    from assistant.tools import tools_for
+    names = lambda text, hist=(): {t["function"]["name"] for t in tools_for(text, hist)}
+    assert not {"google_tasks", "jarvis_jobs", "power", "whatsapp"} & names("tell me a secret")
+    assert "power" not in names("put blinding lights on")
+    assert "power" in names("shut down my pc")
+    assert "whatsapp" in names("what did riya text me")
+    hist = [{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "whatsapp", "arguments": "{}"}}]}]
+    assert "whatsapp" in names("say ok to her", hist)
+
+
+def test_the_model_gets_only_the_gated_tools_and_the_request_is_logged():
+    llm = Script(say("hey!"))
+    seen = []
+    a = agent(llm)
+    a.on_request = lambda msgs, tools, reply: seen.append((msgs, tools, reply))
+    a.run("how are you?")
+    assert seen and seen[0][2]["content"] == "hey!"
+    assert "power" not in {t["function"]["name"] for t in seen[0][1]}

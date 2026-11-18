@@ -19,7 +19,7 @@ from .commands import normalise, power_intent
 from .llm import TurnTimeout
 from .prompts import RESULT_NOTE, SYSTEM_PROMPT, VOICE_NOTE
 from .skills import SHAPE_ONLY
-from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_only_shell, file_via_shell,
+from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_only_shell, file_via_shell, tools_for,
                     allow_folder, always_ask, needs_confirmation, new_write_folder)
 
 LINKS_RE = re.compile(r"https?://\S+|\S+@\S+|\S+\.\w{2,4}\b")   # web addresses, emails, file names
@@ -208,6 +208,8 @@ class Agent:
         self.max_history = max_history
         self.nudge, self.guard, self.faithful, self.verify_code = nudge, guard, faithful, verify_code
         self.no_refuse = no_refuse
+        self.on_request = None       # called with (messages sent, tools offered, reply) on every model call
+        self.gate_tools = True          # offer only the tools this request needs (tools.tools_for)
         self.voice = True               # False for a caller that needs a bare form back
         self.max_seconds = max_seconds  # hard wall-clock limit for one run() call; None means unlimited
         self.journal = None             # journal(messages) is called before every model call, so a task can be resumed
@@ -343,6 +345,7 @@ class Agent:
         used_tools, tainted, last_run, last_error = False, False, None, None
         nudges = faith_nudges = verify_rounds = 0
         tested_ok, verified, pending = False, set(), None
+        offered = tools_for(user_text, self.messages[:-1]) if self.gate_tools else TOOL_SCHEMAS
         user_wants_action = bool(ACTION_RE.search(LINKS_RE.sub(" ", user_text)))   # "test" in a web address is not "run a test"
         wants_desktop = wants_desktop_action(user_text)
         deadline = time.time() + self.max_seconds if self.max_seconds else None
@@ -363,11 +366,14 @@ class Agent:
             if self.journal:
                 self.journal(self.messages)
             try:
-                message, stats = self.llm.chat(self._voiced(), tools=TOOL_SCHEMAS, on_token=on_token,
+                sent = self._voiced()
+                message, stats = self.llm.chat(sent, tools=offered, on_token=on_token,
                                                **({"deadline": deadline} if deadline else {}))
             except TurnTimeout:
                 return f"(stopped: time limit of {int(self.max_seconds)}s reached)", all_stats
             all_stats.append(stats)
+            if self.on_request:          # the exact prompt and answer, for training data that matches runtime
+                self.on_request([dict(m) for m in sent], offered, dict(message))
             self.messages.append(message)
             calls = message.get("tool_calls")
             if not calls:

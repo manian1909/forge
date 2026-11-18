@@ -941,3 +941,29 @@ def html_to_text(page):
     text = html.unescape(re.sub(r"<[^>]+>", " ", page))
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
+
+
+# ------------------------------------------------------------------------------------------------ tool gating
+# Tools offered on every turn; the rest only when the words (or a recent turn) call for them. Fewer tools means fewer
+# wrong picks (google_tasks for small talk, shutdown for a song) and a third less prompt to read.
+ALWAYS_TOOLS = {"run_python", "read_file", "write_file", "list_dir", "web_search", "fetch_url", "run_shell", "open_url",
+                "open_app", "open_folder", "play_music", "media_control"}
+GATED_TOOLS = {
+    "power": re.compile(r"\b(shut ?down|turn off|power off|switch off|restart|reboot|sleep|hibernate|sign (?:out|off)|"
+                        r"log (?:out|off)|lock)\b", re.I),
+    "whatsapp": re.compile(r"whats ?app?|\b(text|texted|message|messages|msg|chat with|dm|ping|reply)\b", re.I),
+    "send_email": re.compile(r"\S+@\S+\.\w+|\be-?mail|\bmail\b|\bgmail\b", re.I),
+    "google_tasks": re.compile(r"\b(tasks?|to-?dos?|remind(?:er)?s?|reminder list)\b", re.I),
+    "jarvis_jobs": re.compile(r"\b(jobs?|background|queued?|running|status of)\b", re.I),
+    "read_pdf": re.compile(r"\bpdf\b|\.pdf\b", re.I),
+    "http_request": re.compile(r"\b(api|apis|weather|http|endpoint|json api|webhook|post request)\b|\{\{\w+\}\}", re.I),
+}
+
+
+def tools_for(user_text, history=()):
+    """The tool schemas to offer for this turn: the always-on set, plus a gated tool when the request names it or one
+    of the last few assistant messages used it (so a follow-up like 'reply ok to her' keeps WhatsApp)."""
+    used = {c["function"]["name"] for m in list(history)[-6:] if m.get("role") == "assistant"
+            for c in m.get("tool_calls") or []}
+    names = ALWAYS_TOOLS | {n for n, rx in GATED_TOOLS.items() if rx.search(user_text or "") or n in used}
+    return [t for t in TOOL_SCHEMAS if t["function"]["name"] in names]
