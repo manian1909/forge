@@ -22,6 +22,7 @@ from .skills import SHAPE_ONLY
 from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_only_shell, file_via_shell,
                     allow_folder, always_ask, needs_confirmation, new_write_folder)
 
+LINKS_RE = re.compile(r"https?://\S+|\S+@\S+|\S+\.\w{2,4}\b")   # web addresses, emails, file names
 POWER_NOT_ASKED = "Not done: the user did not ask to {action} the PC. Do the user's actual request."
 EXAMPLE_MSG = ("Not run. This is the example from the skill notes, still with its placeholder texts and numbers, so it would only "
                "make a sample file, not what the user asked for. Get the real content first (read the files, search the web, or "
@@ -342,7 +343,7 @@ class Agent:
         used_tools, tainted, last_run, last_error = False, False, None, None
         nudges = faith_nudges = verify_rounds = 0
         tested_ok, verified, pending = False, set(), None
-        user_wants_action = bool(ACTION_RE.search(user_text))
+        user_wants_action = bool(ACTION_RE.search(LINKS_RE.sub(" ", user_text)))   # "test" in a web address is not "run a test"
         wants_desktop = wants_desktop_action(user_text)
         deadline = time.time() + self.max_seconds if self.max_seconds else None
         before = self.toolbox.snapshot() if self.faithful else None

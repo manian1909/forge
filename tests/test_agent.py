@@ -299,3 +299,9 @@ def test_power_only_runs_when_the_user_asked_for_it():
     assert power_run("shut down my pc", "shutdown")[0] == ["shutdown"]
     assert power_run("don't shut down, just lock my pc", "shutdown")[0] == []
     assert power_run("don't shut down, just lock my pc", "lock")[0] == ["lock"]
+
+
+def test_words_in_links_do_not_count_as_asking_for_an_action():
+    from assistant.agent import ACTION_RE, LINKS_RE
+    assert not ACTION_RE.search(LINKS_RE.sub(" ", "summarise https://blog.bench.test/a"))
+    assert ACTION_RE.search(LINKS_RE.sub(" ", "run test.py"))
