@@ -66,7 +66,8 @@ def find_resume_checkpoint(preset):
     return max(found, key=lambda p: int(p.rsplit("-", 1)[-1]))
 
 
-TEACHER = "warshanks/Huihui-Qwen3-14B-abliterated-v2-AWQ"     # 4-bit, so it fits the two T4s with room for many requests
+# Classic AWQ (gemm) 4-bit of huihui-ai/Qwen3-14B-abliterated: the T4 is sm75, and the v2 compressed-tensors AWQ needs sm80.
+TEACHER = "jnvdx666/Qwen3-14B-abliterated-awq"
 # Kaggle runs Python 3.13 (2026-11): 0.10.2 is the oldest vLLM for it. FORGE_VLLM="vllm==X" in the cell overrides it.
 VLLM = os.environ.get("FORGE_VLLM", "vllm==0.10.2")
 
@@ -87,7 +88,7 @@ def generate_data(a):
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "FORGE_PLATFORM": "Windows"}
     server_log = open(WORK / "vllm.log", "w", encoding="utf-8")
     server = subprocess.Popen([sys.executable, "-m", "vllm.entrypoints.openai.api_server", "--model", a.teacher,
-                               "--served-model-name", "teacher", "--tensor-parallel-size", "2", "--dtype", "half",
+                               "--served-model-name", "teacher", "--tensor-parallel-size", "2", "--dtype", "half", "--quantization", "awq",
                                "--max-model-len", "12288", "--gpu-memory-utilization", "0.92", "--port", "8000",
                                "--enable-auto-tool-choice", "--tool-call-parser", "hermes", "--enable-prefix-caching"],
                               stdout=server_log, stderr=subprocess.STDOUT, env=env)
