@@ -83,7 +83,7 @@ def generate_data(a):
             shutil.copy(prev[0], WORK / name)
             log(f"carrying on from {prev[0]}")
     if not os.environ.get("FORGE_SKIP_INSTALL"):
-        run([sys.executable, "-m", "pip", "install", "-q", VLLM, "ddgs", "httpx"])
+        run([sys.executable, "-m", "pip", "install", "-q", VLLM, "transformers<5", "ddgs", "httpx"])   # vLLM 0.10.2 needs transformers 4.x (5.x dropped all_special_tokens_extended)
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "FORGE_PLATFORM": "Windows"}
     server_log = open(WORK / "vllm.log", "w", encoding="utf-8")
     server = subprocess.Popen([sys.executable, "-m", "vllm.entrypoints.openai.api_server", "--model", a.teacher,
