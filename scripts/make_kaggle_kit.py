@@ -12,12 +12,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
-INCLUDE = [
-    "assistant/__init__.py",
-    "assistant/prompts.py",
-    "assistant/tools.py",
-    "assistant/llm.py",
-    "assistant/agent.py",
+INCLUDE = sorted(str(p.relative_to(ROOT)).replace("\\", "/") for pat in ("assistant/*.py", "skills/*.md") for p in ROOT.glob(pat)) + [
+    "bench/__init__.py",
+    "bench/stress.py",
+    "bench/stubs.py",
+    "data/train_cases.py",
+    "data/generate_jarvis.py",
     "data/build_dataset.py",
     "data/out/agentic.jsonl",
     "data/out/verified.jsonl",
