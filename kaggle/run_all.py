@@ -29,10 +29,10 @@ TMP = Path(os.environ.get("FORGE_TMP", "/tmp/forge-export"))                    
 LOG = WORK / "run_all.log"
 
 # leave time for export inside Kaggle's 12 h session limit
-DEFAULT_HOURS = {"qwen3-8b": 10.0, "qwen3-14b": 9.0, "qwen3-14b-open": 10.0, "qwen3-0.6b": 1.0}
+DEFAULT_HOURS = {"qwen3-8b": 10.0, "qwen3-14b": 9.0, "qwen3-14b-open": 10.0, "qwen3-8b-open": 10.5, "qwen3-0.6b": 1.0}
 # share of the public data used by default, sized so one epoch fits a single
 # 12 h session on a T4 (8B trains at roughly 330 tokens/s; 14B at about half that)
-DEFAULT_SCALE = {"qwen3-8b": 0.6, "qwen3-14b": 0.3, "qwen3-14b-open": 0.3, "qwen3-0.6b": 1.0}
+DEFAULT_SCALE = {"qwen3-8b": 0.6, "qwen3-14b": 0.3, "qwen3-14b-open": 0.3, "qwen3-8b-open": 0.35, "qwen3-0.6b": 1.0}
 
 
 def log(msg):
@@ -66,9 +66,63 @@ def find_resume_checkpoint(preset):
     return max(found, key=lambda p: int(p.rsplit("-", 1)[-1]))
 
 
+TEACHER = "warshanks/Huihui-Qwen3-14B-abliterated-v2-AWQ"     # 4-bit, so it fits the two T4s with room for many requests
+VLLM = "vllm==0.8.5.post1"         # Qwen3 + hermes tool parser, and still runs on the T4 (V0 engine, fp16)
+
+
+def generate_data(a):
+    """Session G: serve the teacher, run a 20-case trial, then generate until the time is nearly up.
+    Output: /kaggle/working/jarvis.jsonl (+ jarvis_rejected.jsonl). A previous session's output attached as an
+    input is copied in first, so a second session carries on instead of starting over."""
+    start = time.time()
+    out = WORK / "jarvis.jsonl"
+    for name in ("jarvis.jsonl", "jarvis_rejected.jsonl"):
+        prev = [p for p in glob.glob(f"/kaggle/input/**/{name}", recursive=True)]
+        if prev and not (WORK / name).exists():
+            shutil.copy(prev[0], WORK / name)
+            log(f"carrying on from {prev[0]}")
+    if not os.environ.get("FORGE_SKIP_INSTALL"):
+        run([sys.executable, "-m", "pip", "install", "-q", VLLM, "ddgs", "httpx"])
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "VLLM_USE_V1": "0", "FORGE_PLATFORM": "Windows"}
+    server_log = open(WORK / "vllm.log", "w", encoding="utf-8")
+    server = subprocess.Popen([sys.executable, "-m", "vllm.entrypoints.openai.api_server", "--model", a.teacher,
+                               "--served-model-name", "teacher", "--tensor-parallel-size", "2", "--dtype", "half",
+                               "--max-model-len", "12288", "--gpu-memory-utilization", "0.92", "--port", "8000",
+                               "--enable-auto-tool-choice", "--tool-call-parser", "hermes", "--enable-prefix-caching"],
+                              stdout=server_log, stderr=subprocess.STDOUT, env=env)
+    import urllib.request
+    for _ in range(180):                       # download + load can take 10-20 minutes
+        if server.poll() is not None:
+            raise SystemExit("vLLM stopped while starting; see vllm.log in the Output tab")
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8000/v1/models", timeout=5)
+            break
+        except OSError:
+            time.sleep(10)
+    else:
+        raise SystemExit("vLLM did not come up in 30 minutes; see vllm.log")
+    log(f"teacher {a.teacher} is up after {(time.time() - start) / 60:.0f} min")
+    gen = [sys.executable, "data/generate_jarvis.py", "--url", "http://127.0.0.1:8000/v1", "--model", "teacher",
+           "--workers", a.workers, "--fake-shell", "--out", out]
+    try:
+        run(gen + ["--limit", 20, "--repeat", 1], env=env)
+        kept = sum(1 for _ in open(out, encoding="utf-8")) if out.exists() else 0
+        log(f"trial: {kept} rows written from the first 20 cases (check run_all.log above for kept %)")
+        if kept == 0:
+            raise SystemExit("the trial kept nothing: check vllm.log and jarvis_rejected.jsonl before a full run")
+        if not a.trial_only:
+            hours_left = 11.4 - (time.time() - start) / 3600       # stop starting new cases before Kaggle's 12 h
+            run(gen + ["--hours", f"{max(0.5, hours_left):.2f}"], env=env, check=False)
+    finally:
+        server.terminate()
+    n = sum(1 for _ in open(out, encoding="utf-8")) if out.exists() else 0
+    log(f"done: {n} training rows in {out}. Download it, or attach this notebook's output to the training notebook.")
+    shutil.rmtree(CODE, ignore_errors=True)
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--preset", default="qwen3-8b", choices=["qwen3-8b", "qwen3-14b", "qwen3-14b-open", "qwen3-0.6b"])
+    p.add_argument("--preset", default="qwen3-8b", choices=["qwen3-8b", "qwen3-8b-open", "qwen3-14b", "qwen3-14b-open", "qwen3-0.6b"])
     p.add_argument("--quant", default="q4_k_m", help="q4_k_m | iq4_xs | q3_k_m | q5_k_m | q8_0")
     p.add_argument("--max-hours", type=float, help="training time budget (default depends on preset)")
     p.add_argument("--max-steps", type=int, default=-1, help="for a quick test run, e.g. 20")
@@ -81,6 +135,10 @@ def main():
                    help="also write forge-open-*.gguf: the same model with its refusal direction removed")
     p.add_argument("--no-export", action="store_true", help="skip the normal GGUF export (with --abliterate: only make the open one)")
     p.add_argument("--adapter", help="with --skip-train: folder holding adapter_config.json (default: search /kaggle/input)")
+    p.add_argument("--generate", action="store_true", help="session G: serve the teacher with vLLM and write jarvis.jsonl (no training)")
+    p.add_argument("--teacher", default=TEACHER)
+    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--trial-only", action="store_true", help="with --generate: stop after the 20-case trial")
     a = p.parse_args()
 
     WORK.mkdir(parents=True, exist_ok=True)
@@ -93,6 +151,8 @@ def main():
     if CODE.exists():
         shutil.rmtree(CODE)
     shutil.copytree(KIT, CODE, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    if a.generate:
+        return generate_data(a)
 
     # 2. dependencies
     if os.environ.get("FORGE_SKIP_INSTALL"):
@@ -118,7 +178,8 @@ def main():
         n_agentic = sum(1 for _ in open(CODE / "data/out/agentic.jsonl", encoding="utf-8")) \
             if (CODE / "data/out/agentic.jsonl").exists() else 0
         log(f"agentic conversations in kit: {n_agentic}")
-        run([sys.executable, "data/build_dataset.py", "--scale", scale], env=env)
+        extra = ["--agentic-repeat", 1, "--verified-repeat", 2, "--persona-repeat", 1] if a.preset == "qwen3-8b-open" else []   # room for jarvis.jsonl
+        run([sys.executable, "data/build_dataset.py", "--scale", scale, *extra], env=env)
 
         # 4. train
         cmd = [sys.executable, "training/finetune.py", "--preset", a.preset, "--out", out,
@@ -149,7 +210,7 @@ def main():
 
     # 5b. optional: the same model with refusals removed from its weights
     if a.abliterate:
-        base = {"qwen3-8b": "Qwen/Qwen3-8B", "qwen3-14b": "Qwen/Qwen3-14B", "qwen3-14b-open": "huihui-ai/Huihui-Qwen3-14B-abliterated-v2", "qwen3-0.6b": "Qwen/Qwen3-0.6B"}[a.preset]
+        base = {"qwen3-8b": "Qwen/Qwen3-8B", "qwen3-14b": "Qwen/Qwen3-14B", "qwen3-14b-open": "huihui-ai/Huihui-Qwen3-14B-abliterated-v2", "qwen3-8b-open": "huihui-ai/Huihui-Qwen3-8B-abliterated-v2", "qwen3-0.6b": "Qwen/Qwen3-0.6B"}[a.preset]
         run([sys.executable, "-m", "pip", "install", "-q", "peft", "datasets"], check=False)
         code = run([sys.executable, CODE / "kaggle/abliterate.py", "--base", base, "--adapter", lora,
                     "--out", TMP / "open", "--quant", a.quant], check=False, env={**env, "CUDA_VISIBLE_DEVICES": "0,1"})

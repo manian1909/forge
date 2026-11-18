@@ -38,6 +38,9 @@ PRESETS = {
     # a 14B whose refusals were removed before training (community abliteration of Qwen3-14B), loaded in 4-bit on the fly
     "qwen3-14b-open": dict(model="huihui-ai/Huihui-Qwen3-14B-abliterated-v2", hf_model="huihui-ai/Huihui-Qwen3-14B-abliterated-v2",
                            max_len=2048, batch=1, accum=16, rank=16),
+    # Forge 3: an 8B whose refusals were removed before training, so no abliteration step after it (loaded in 4-bit)
+    "qwen3-8b-open": dict(model="huihui-ai/Huihui-Qwen3-8B-abliterated-v2", hf_model="huihui-ai/Huihui-Qwen3-8B-abliterated-v2",
+                          max_len=4096, batch=2, accum=8, rank=32),
     # tiny preset for smoke-testing the pipeline on any machine
     "qwen3-0.6b": dict(model="unsloth/Qwen3-0.6B-unsloth-bnb-4bit", hf_model="Qwen/Qwen3-0.6B",
                        max_len=1024, batch=2, accum=2, rank=8),
@@ -132,7 +135,7 @@ def build_split(tokenizer, path, max_len, seed):
     random.Random(seed).shuffle(examples)
     n_tok = sum(len(e["input_ids"]) for e in examples)
     print(f"{path}: {len(rows)} conversations -> {len(examples)} examples, "
-          f"{n_tok / 1e6:.2f}M tokens ({skipped} too long, skipped)")
+          f"{n_tok / 1e6:.2f}M tokens ({skipped} too long, skipped); about {n_tok / 330 / 3600:.1f} h on a T4 for an 8B")
     return examples
 
 
