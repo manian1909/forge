@@ -42,19 +42,38 @@ def render(tokenizer, messages, tools, add_generation_prompt):
     )
 
 
+def voiced(messages):
+    """The note jarvis adds under the newest user/tool message at runtime (assistant/agent.py Agent._voiced)."""
+    from assistant.prompts import RESULT_NOTE, VOICE_NOTE
+    last = messages[-1]
+    if last["role"] not in ("user", "tool") or not isinstance(last.get("content"), str) or last["content"].startswith("(system note)"):
+        return messages
+    return messages[:-1] + [{**last, "content": f"{last['content']}\n\n{RESULT_NOTE if last['role'] == 'tool' else VOICE_NOTE}"}]
+
+
 def to_pairs(tokenizer, row, max_turns=3):
     """Return [(prompt_text, completion_text), ...] for the last ``max_turns``
     assistant turns of a conversation (skipping any that fail to render
-    consistently)."""
-    messages = _normalise(row["messages"])
-    if messages is None:
-        return []
+    consistently).
+
+    A generate_jarvis.py row ({"prompt_messages", "completion"}) is one model call already, rendered as is. A row
+    with "voice": true gets the runtime note under the newest message of each prompt, like jarvis sends it."""
+    if "prompt_messages" in row:
+        messages = _normalise(row["prompt_messages"] + [row["completion"]])
+        if messages is None:
+            return []
+        idx, voice = [len(messages) - 1], False
+    else:
+        messages = _normalise(row["messages"])
+        if messages is None:
+            return []
+        idx, voice = [i for i, m in enumerate(messages) if m["role"] == "assistant"][-max_turns:], row.get("voice")
     tools = row.get("tools")
-    idx = [i for i, m in enumerate(messages) if m["role"] == "assistant"][-max_turns:]
     pairs = []
     for i in idx:
-        prompt = render(tokenizer, messages[:i], tools, add_generation_prompt=True)
-        full = render(tokenizer, messages[: i + 1], tools, add_generation_prompt=False)
+        before = voiced(messages[:i]) if voice else messages[:i]
+        prompt = render(tokenizer, before, tools, add_generation_prompt=True)
+        full = render(tokenizer, before + [messages[i]], tools, add_generation_prompt=False)
         if not full.startswith(prompt):
             continue
         completion = full[len(prompt):]

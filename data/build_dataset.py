@@ -14,13 +14,16 @@ Every row is {"messages": [...OpenAI format...], "tools": [...] | None}.
 """
 
 import argparse
+import glob
 import json
+import os
 import random
 import re
 import sys
 import uuid
 from pathlib import Path
 
+os.environ.setdefault("FORGE_PLATFORM", "Windows")      # the laptop's prompt, also when this runs on Kaggle (Linux)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -136,6 +139,26 @@ def with_current_prompt(messages):
     return messages
 
 
+def ours(r):
+    """One of our own conversations as jarvis sends it today: current prompt, the gated tool list (plus any tool the
+    conversation calls, so its calls stay valid), and the runtime note under the newest message."""
+    from assistant.tools import TOOL_SCHEMAS, tools_for
+    messages = with_current_prompt(r["messages"])
+    first = next((m.get("content") or "" for m in messages if m["role"] == "user"), "")
+    used = {c["function"]["name"] for m in messages for c in m.get("tool_calls") or []}
+    names = {t["function"]["name"] for t in tools_for(first)} | used
+    return {"messages": messages, "tools": [t for t in TOOL_SCHEMAS if t["function"]["name"] in names], "voice": True}
+
+
+def find_jarvis(path):
+    """data/out/jarvis.jsonl, or the one session G wrote, attached as a notebook input on Kaggle."""
+    if path:
+        return Path(path)
+    local = OUT / "jarvis.jsonl"
+    found = [local] if local.exists() else [Path(p) for p in glob.glob("/kaggle/input/**/jarvis.jsonl", recursive=True)]
+    return found[0] if found else None
+
+
 def identity_examples(owner, n=40, seed=0):
     rng = random.Random(seed)
     questions = [
@@ -176,6 +199,8 @@ def main():
     p.add_argument("--verified-repeat", type=int, default=3, help="oversample the code-checked data")
     p.add_argument("--experience-repeat", type=int, default=2, help="oversample tasks that worked in real jarvis use")
     p.add_argument("--persona-repeat", type=int, default=3, help="oversample persona / edgy data (generate_persona.py)")
+    p.add_argument("--jarvis", default="", help="generate_jarvis.py output (default: data/out/jarvis.jsonl or a Kaggle input)")
+    p.add_argument("--jarvis-repeat", type=int, default=1)
     p.add_argument("--owner", default="manian1909")
     p.add_argument("--val-frac", type=float, default=0.02)
     p.add_argument("--seed", type=int, default=0)
@@ -208,7 +233,7 @@ def main():
     if not agentic:
         print("  warning: no agentic data found; run data/generate_agentic.py first")
     for _ in range(a.agentic_repeat):
-        rows.extend({"messages": with_current_prompt(r["messages"]), "tools": r["tools"]} for r in agentic)
+        rows.extend(ours(r) for r in agentic)
 
     # answers checked by code (data/generate_verified.py): tested code, exact instruction following, no refusals
     verified_path = OUT / "verified.jsonl"
@@ -218,7 +243,7 @@ def main():
             verified = [json.loads(line) for line in f if line.strip()]
     print(f"{'verified':<12} {len(verified):>6} x{a.verified_repeat}")
     for _ in range(a.verified_repeat):
-        rows.extend({"messages": with_current_prompt(r["messages"]), "tools": r["tools"]} for r in verified)
+        rows.extend(ours(r) for r in verified)
 
     # persona and edgy answers kept by code checks (data/generate_persona.py)
     persona_path = OUT / "persona.jsonl"
@@ -228,7 +253,7 @@ def main():
             persona = [json.loads(line) for line in f if line.strip()]
     print(f"{'persona':<12} {len(persona):>6} x{a.persona_repeat}")
     for _ in range(a.persona_repeat):
-        rows.extend({"messages": with_current_prompt(r["messages"]), "tools": r["tools"]} for r in persona)
+        rows.extend(ours(r) for r in persona)
 
     # tasks that worked in real jarvis use, exported by scripts/export_experience.py
     experience_path = OUT / "experience.jsonl"
@@ -238,15 +263,22 @@ def main():
             experience = [json.loads(line) for line in f if line.strip()]
     print(f"{'experience':<12} {len(experience):>6} x{a.experience_repeat}")
     for _ in range(a.experience_repeat):
-        rows.extend({"messages": with_current_prompt(r["messages"]), "tools": r["tools"]} for r in experience)
+        rows.extend(ours(r) for r in experience)
+
+    # Forge 3: one row per model call, made through the real agent (data/generate_jarvis.py)
+    jarvis_path = find_jarvis(a.jarvis)
+    jarvis = [json.loads(line) for line in open(jarvis_path, encoding="utf-8") if line.strip()] if jarvis_path else []
+    print(f"{'jarvis':<12} {len(jarvis):>6} x{a.jarvis_repeat}  ({jarvis_path or 'not found'})")
+    for _ in range(a.jarvis_repeat):
+        rows.extend(jarvis)
 
     ident = identity_examples(a.owner, seed=a.seed)
     print(f"{'identity':<12} {len(ident):>6}")
     rows.extend(ident)
 
     for r in rows:
-        if r["tools"] == "LOCAL":
-            r["tools"] = TOOL_SCHEMAS
+        if r.get("tools") == "LOCAL":
+            r.update(ours(r))
 
     rng = random.Random(a.seed)
     rng.shuffle(rows)
