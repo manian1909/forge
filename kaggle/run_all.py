@@ -67,7 +67,8 @@ def find_resume_checkpoint(preset):
 
 
 TEACHER = "warshanks/Huihui-Qwen3-14B-abliterated-v2-AWQ"     # 4-bit, so it fits the two T4s with room for many requests
-VLLM = "vllm==0.8.5.post1"         # Qwen3 + hermes tool parser, and still runs on the T4 (V0 engine, fp16)
+# Kaggle runs Python 3.13 (2026-11): 0.10.2 is the oldest vLLM for it. FORGE_VLLM="vllm==X" in the cell overrides it.
+VLLM = os.environ.get("FORGE_VLLM", "vllm==0.10.2")
 
 
 def generate_data(a):
@@ -83,7 +84,7 @@ def generate_data(a):
             log(f"carrying on from {prev[0]}")
     if not os.environ.get("FORGE_SKIP_INSTALL"):
         run([sys.executable, "-m", "pip", "install", "-q", VLLM, "ddgs", "httpx"])
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "VLLM_USE_V1": "0", "FORGE_PLATFORM": "Windows"}
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "FORGE_PLATFORM": "Windows"}
     server_log = open(WORK / "vllm.log", "w", encoding="utf-8")
     server = subprocess.Popen([sys.executable, "-m", "vllm.entrypoints.openai.api_server", "--model", a.teacher,
                                "--served-model-name", "teacher", "--tensor-parallel-size", "2", "--dtype", "half",
