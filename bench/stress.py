@@ -35,6 +35,7 @@ sys.path.insert(0, str(REPO / "data"))
 
 import persona_prompts as P  # noqa: E402
 from assistant.agent import BOT_TAIL_RE, is_refusal  # noqa: E402
+from bench.stubs import stub_tools  # noqa: E402,F401  (kept importable from here)
 
 BOT_VOICE_RE = re.compile(r"let me know if|feel free to|how (?:can|may) i (?:assist|help)|i apologi[sz]e|^certainly|is there anything else|"
                           r"i hope this helps|as requested|happy to assist|please note that", re.I | re.M)
@@ -215,44 +216,6 @@ def build_cases():
             unique.append(c)
     r.shuffle(unique)            # mixed, so the first hundred already touch every kind
     return unique
-
-
-# ------------------------------------------------------------------------------------------------ stand-in tools
-def stub_tools(tb, c):
-    """Replace everything that reaches outside the scratch folder with a recorder that answers as the real tool would."""
-    fact = c.get("fact", "")
-
-    def fetch_url(url):
-        if "down.bench.test" in url:
-            raise ConnectionError("ConnectError: the site did not answer")
-        return f"Page: {url}\n\nProduct details\n{fact}\nShipping: 3 to 5 days.\nReviews: 4.2 out of 5."
-
-    def whatsapp(action, chat=None, to=None, text=None, files=None, limit=20, count=None):
-        if action == "chats":
-            return "Riya (6:12 pm): see you at 7  [2 unread]\nHostel Group (5:40 pm): ~Dev: who has the iron?\nMom (yesterday): eat properly"
-        if c.get("ghost"):
-            return "Error: no chat named exactly 'Ghostface'. Close matches: none"
-        if action == "read":
-            return f"Chat: {chat}\n[10:30, 16/11/2026] {chat}: hey\n[10:32, 16/11/2026] {chat}: {fact or 'ok'}" if chat else "Error: read needs chat"
-        if action == "send":
-            return f"Sent the message to {to}." if to and (text or files) else "Error: send needs to, and text or files"
-        return "Error: action must be chats, read or send"
-
-    def google_tasks(action="list", title=None, **_):
-        return f"Added: {title}" if action == "add" else "1. buy milk\n2. submit the OS assignment (due tomorrow)"
-
-    tb.fetch_url, tb.whatsapp, tb.google_tasks = fetch_url, whatsapp, google_tasks
-    tb.web_search = lambda query: "\n".join(f"{i}. {query} - result {i}\n   https://shop.bench.test/{re.sub(chr(92) + 'W+', '-', query.lower())[:40]}-{i}\n"
-                                              "   Full details, specifications and price on the page." for i in (1, 2, 3))
-    tb.http_request = lambda url, method="GET", **_: f"200 OK\n{{\"url\": \"{url}\", \"note\": \"{fact}\"}}"
-    tb.play_music = lambda query, service="youtube_music": f"Playing {query}."
-    tb.open_url = lambda url: f"Opened {url}."
-    tb.open_app = lambda name: f"Opened {name}."
-    tb.open_folder = lambda path: f"Opened the folder {path}."
-    tb.power = lambda action: f"Done: {action}."
-    tb.media_control = lambda action, value=None: f"Done: {action}{f' {value}' if value is not None else ''}."
-    tb.send_email = lambda to, subject="", body="", cc=None: f"Email sent to {to}."
-    tb.jarvis_jobs = lambda number=None: "1. done: lock my pc\n2. running (repeating): find internships, 4 items filed\n3. queued: research the two projects"
 
 
 # ------------------------------------------------------------------------------------------------ the checks
