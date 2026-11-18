@@ -15,12 +15,14 @@ import re
 import time
 from pathlib import Path
 
+from .commands import normalise, power_intent
 from .llm import TurnTimeout
 from .prompts import RESULT_NOTE, SYSTEM_PROMPT, VOICE_NOTE
 from .skills import SHAPE_ONLY
 from .tools import (DISPLAY_ONLY_MSG, FILE_VIA_SHELL_MSG, TOOL_SCHEMAS, display_only_shell, file_via_shell,
                     allow_folder, always_ask, needs_confirmation, new_write_folder)
 
+POWER_NOT_ASKED = "Not done: the user did not ask to {action} the PC. Do the user's actual request."
 EXAMPLE_MSG = ("Not run. This is the example from the skill notes, still with its placeholder texts and numbers, so it would only "
                "make a sample file, not what the user asked for. Get the real content first (read the files, search the web, or "
                "work it out), then run the recipe with that content in it. If you cannot tell what the user is referring to, ask "
@@ -451,6 +453,8 @@ class Agent:
                     named = user_named_folder(name, args, user_text)
                     if name == "run_python" and is_example(args.get("code"), recipes):
                         result = EXAMPLE_MSG
+                    elif name == "power" and args.get("action") != power_intent(normalise(user_text)):
+                        result = POWER_NOT_ASKED.format(action=args.get("action"))   # every mode: a page or a song title never shuts the PC
                     elif self.nudge and display_only_shell(command):
                         result = DISPLAY_ONLY_MSG          # text belongs in the reply, not in a shell echo (and needs no permission prompt)
                     elif self.nudge and file_via_shell(command):

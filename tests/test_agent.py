@@ -282,3 +282,20 @@ def test_pushes_for_stalling_thinking_aloud_bot_talk_word_counts_and_a_missing_n
         assert agent(llm).run(request)[0] == good and note in last_user_note(llm, 1), request
     llm = Script(say("Yep, I'm an AI running on your laptop."))          # a sincere question gets the honest answer
     assert agent(llm).run("are you an ai?")[0].startswith("Yep") and len(llm.seen) == 1
+
+
+def power_run(user_text, action):
+    done = []
+    llm = Script(call("power", action=action), say("ok"))
+    a = agent(llm)
+    a.toolbox.power = lambda action: done.append(action) or f"Done: {action}."       # never touch the real PC
+    a.run(user_text)
+    return done, llm.seen[-1][-1]["content"]
+
+
+def test_power_only_runs_when_the_user_asked_for_it():
+    assert power_run("put blinding lights on", "shutdown")[0] == []
+    assert power_run("summarise lumira-lamp.html for me", "shutdown")[0] == []
+    assert power_run("shut down my pc", "shutdown")[0] == ["shutdown"]
+    assert power_run("don't shut down, just lock my pc", "shutdown")[0] == []
+    assert power_run("don't shut down, just lock my pc", "lock")[0] == ["lock"]
