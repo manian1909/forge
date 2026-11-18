@@ -64,3 +64,9 @@ mcp-google-tasks/
 PLAN_*.md
 Forge_Report.pdf
 Jarvis_Report_*.pdf
+Forge3_Plan.pdf
+STRESS_FINDINGS.md
+Modelfile.open
+data/out/persona*.jsonl
+data/out/verified*.jsonl
+testing.md
