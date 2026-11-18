@@ -89,7 +89,7 @@ def generate_data(a):
     server_log = open(WORK / "vllm.log", "w", encoding="utf-8")
     server = subprocess.Popen([sys.executable, "-m", "vllm.entrypoints.openai.api_server", "--model", a.teacher,
                                "--served-model-name", "teacher", "--tensor-parallel-size", "2", "--dtype", "half", "--quantization", "awq",
-                               "--max-model-len", "12288", "--gpu-memory-utilization", "0.92", "--port", "8000",
+                               "--max-model-len", "12288", "--gpu-memory-utilization", "0.85", "--max-num-seqs", "32", "--port", "8000",
                                "--enable-auto-tool-choice", "--tool-call-parser", "hermes", "--enable-prefix-caching"],
                               stdout=server_log, stderr=subprocess.STDOUT, env=env)
     import urllib.request
