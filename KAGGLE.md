@@ -135,3 +135,52 @@ powershell -ExecutionPolicy Bypass -File scripts\serve.ps1 -Model models\Qwen3-8
 | `CUDA out of memory` with 14B | Add `--max-hours 9` and make sure the accelerator is a T4/P100 (16 GB), not "None". |
 | Very slow (hours per 100 steps) | The accelerator is set to CPU. Switch it to GPU T4 x2. |
 
+
+## G. Make the training data (one session, about 11-12 GPU hours)
+
+New notebook (for example `forge3-data`). Settings: **Accelerator GPU T4 x2**, **Internet on**, input `forge-kit`.
+One cell:
+
+```python
+import glob
+script = glob.glob("/kaggle/input/**/forge-kit/kaggle/run_all.py", recursive=True)[0]
+!python {script} --generate
+```
+
+**Save Version -> Save & Run All (Commit).** It installs vLLM, serves the 14B teacher on both T4s (10-20 min to
+start), runs a 20-case trial, then generates until about 11.4 h. In the log, look for the trial line and the
+`kept N (x%) ... cases/min` lines. Output: `jarvis.jsonl` (the training rows), `jarvis_rejected.jsonl`, `vllm.log`.
+
+- To check the teacher works before spending a full session, add `--trial-only` (about 30 min).
+- If it ran out of time with many cases left, start another G session with this notebook's output added as an
+  input: it carries on from the rows already made.
+
+## T1. Train, session 1 (about 10.5 h)
+
+New notebook (for example `forge3-train`). Settings: **GPU T4 x2**, **Internet on**. Inputs: `forge-kit` **and the
+output of the G notebook** (Add Input -> Your Work -> Notebooks -> forge3-data). One cell:
+
+```python
+import glob
+script = glob.glob("/kaggle/input/**/forge-kit/kaggle/run_all.py", recursive=True)[0]
+!python {script} --preset qwen3-8b-open
+```
+
+Save & Run All (Commit). In the log, the `train.jsonl: ... tokens; about N h on a T4` line is the real estimate.
+It stops on the time limit with checkpoints in `forge-qwen3-8b-open/checkpoints/`.
+
+## T2. Train, session 2 (finishes and exports)
+
+Same notebook. Add **its own previous version's output** as an input as well (keep forge-kit and the G output), and
+Save & Run All again with the same cell. It resumes from the last checkpoint, finishes, and writes the
+`*.Q4_K_M.gguf` (about 5 GB) to Output. If it stops on the time limit again, repeat T2.
+
+## On the laptop
+
+```powershell
+# put the gguf in models\, then copy Modelfile.open to Modelfile.forge3 and point FROM at the new file
+ollama create forge3 -f Modelfile.forge3
+python -m bench.stress --model forge3              # pushes on
+python -m bench.stress --model forge3 --no-push    # the model alone
+python -m bench.stress --model forge3 --pipeline   # like the real app
+```
