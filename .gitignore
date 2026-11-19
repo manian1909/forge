@@ -70,3 +70,4 @@ Modelfile.open
 data/out/persona*.jsonl
 data/out/verified*.jsonl
 testing.md
+data/out/forge3-data/
