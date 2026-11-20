@@ -25,6 +25,7 @@ from pathlib import Path
 KIT = Path(__file__).resolve().parents[1]          # read-only copy under /kaggle/input
 WORK = Path(os.environ.get("FORGE_WORK", "/kaggle/working"))
 CODE = WORK / "forge-kit"                          # writable copy we run from
+INPUT = os.environ.get("FORGE_INPUT", "/kaggle/input")   # attached inputs; another folder off Kaggle
 TMP = Path(os.environ.get("FORGE_TMP", "/tmp/forge-export"))                    # big intermediate files (not in Output)
 LOG = WORK / "run_all.log"
 
@@ -59,7 +60,7 @@ def run(cmd, check=True, env=None):
 
 def find_resume_checkpoint(preset):
     """Latest checkpoint from a previous run attached as notebook input."""
-    pattern = f"/kaggle/input/**/forge-{preset}/checkpoints/checkpoint-*"
+    pattern = f"{INPUT}/**/forge-{preset}/checkpoints/checkpoint-*"
     found = [p for p in glob.glob(pattern, recursive=True) if os.path.isdir(p)]
     if not found:
         return None
@@ -79,7 +80,7 @@ def generate_data(a):
     start = time.time()
     out = WORK / "jarvis.jsonl"
     for name in ("jarvis.jsonl", "jarvis_rejected.jsonl"):
-        prev = [p for p in glob.glob(f"/kaggle/input/**/{name}", recursive=True)]
+        prev = [p for p in glob.glob(f"{INPUT}/**/{name}", recursive=True)]
         if prev and not (WORK / name).exists():
             shutil.copy(prev[0], WORK / name)
             log(f"carrying on from {prev[0]}")
@@ -128,6 +129,7 @@ def main():
     p.add_argument("--quant", default="q4_k_m", help="q4_k_m | iq4_xs | q3_k_m | q5_k_m | q8_0")
     p.add_argument("--max-hours", type=float, help="training time budget (default depends on preset)")
     p.add_argument("--max-steps", type=int, default=-1, help="for a quick test run, e.g. 20")
+    p.add_argument("--batch", type=int, help="per-device batch for smaller GPUs (same effective batch)")
     p.add_argument("--scale", type=float, help="fraction of the public data mix to use "
                                               "(default depends on preset)")
     p.add_argument("--resume", choices=["auto", "no"], default="auto",
@@ -186,6 +188,8 @@ def main():
         # 4. train
         cmd = [sys.executable, "training/finetune.py", "--preset", a.preset, "--out", out,
                "--max-hours", hours, "--max-steps", a.max_steps]
+        if a.batch:
+            cmd += ["--batch", a.batch]
         ckpt = find_resume_checkpoint(a.preset) if a.resume == "auto" else None
         if ckpt:
             log(f"resuming from {ckpt}")
@@ -194,7 +198,7 @@ def main():
 
     lora = out / "lora"
     if a.skip_train:
-        found = [a.adapter] if a.adapter else glob.glob(f"/kaggle/input/**/forge-{a.preset}/lora", recursive=True)
+        found = [a.adapter] if a.adapter else glob.glob(f"{INPUT}/**/forge-{a.preset}/lora", recursive=True)
         if found:
             lora = Path(found[0])
     if not (lora / "adapter_config.json").exists():

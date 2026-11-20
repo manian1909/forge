@@ -57,6 +57,7 @@ def parse_args():
     p.add_argument("--epochs", type=float, default=1.0)
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--max-len", type=int, help="override the preset's sequence length")
+    p.add_argument("--batch", type=int, help="per-device batch; accumulation changes to keep the effective batch (and step count)")
     p.add_argument("--max-steps", type=int, default=-1, help="stop early (for testing)")
     p.add_argument("--max-hours", type=float, default=11.0, help="save and stop before Kaggle's 12h limit")
     p.add_argument("--resume-from", help="checkpoint directory to resume from")
@@ -141,7 +142,11 @@ def build_split(tokenizer, path, max_len, seed):
 
 def main():
     args = parse_args()
-    cfg = PRESETS[args.preset]
+    cfg = dict(PRESETS[args.preset])
+    if args.batch:
+        total = cfg["batch"] * cfg["accum"]
+        assert total % args.batch == 0, f"--batch must divide the effective batch {total}"
+        cfg.update(batch=args.batch, accum=total // args.batch)
     max_len = args.max_len or cfg["max_len"]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
