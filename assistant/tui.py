@@ -185,9 +185,16 @@ class Jarvis:
 
     def make_agent(self, background=False):
         """A background task has nobody to answer prompts (jailed tools still run) and no time limit: it must finish."""
+        if background and (saved := load_config().get("model")) and saved != self.llm.model:
+            self.use_model(saved)           # "switch model to X" from the phone, picked up at the next job
         return Agent(self.agent_llm, self.make_toolbox(), confirm=self.auto_runs if background else self.confirm,
                      max_steps=14, max_history=200, verify_code=not self.args.no_verify,
                      max_seconds=None if background else self.args.turn_timeout or None, no_refuse=not self.args.allow_refusals)
+
+    def use_model(self, name):
+        (self.llm.local.client if isinstance(self.llm, RoutedLLM) else self.llm).model = name
+        self.llm.model = name
+        self.governor.model = name
 
     def on_pause(self, reason):
         self.end_text()
@@ -719,9 +726,7 @@ class Jarvis:
                     c.print(f"[yellow]  read-only there: writes only work inside {self.jail_root}[/yellow]")
         elif cmd == "/model":
             if rest:
-                (self.llm.local.client if isinstance(self.llm, RoutedLLM) else self.llm).model = rest
-                self.llm.model = rest
-                self.governor.model = rest
+                self.use_model(rest)
             c.print(f"[dim]model: {self.llm.model}[/dim]")
         elif cmd == "/bg":
             self.background(rest)

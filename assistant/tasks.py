@@ -727,6 +727,14 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
     task["log_file"] = str(job_log)
     if not task.get("regular") and not task["messages"] and try_quick(task, say):      # /bg and phone requests too
         return task
+    from . import phone_extras
+    if not task["messages"] and (extra := phone_extras.parse(task["prompt"])) and extra[0] == "claude":
+        log("handing the request to Claude Code")
+        ok, text = phone_extras.run_claude(extra[1])
+        task["status"], task["answer"] = ("done" if ok else "failed"), text
+        log(f"Claude {'finished' if ok else 'failed'}: {text[:120]}")
+        save(task)
+        return task
     from . import research
     if "research_job" not in task:          # also jobs queued before research.py existed
         task["research_job"] = research.applies(task["prompt"])
@@ -1032,10 +1040,17 @@ def try_quick(task, say):
     """A simple desktop command (lock the PC, play a song, open an app, stop listening) is done at once with no model.
     Returns True when it was handled; the task is then done or failed."""
     from . import commands, voicemodes
+    from . import phone_extras
     prompt = task["prompt"]
     mode = voicemodes.parse(prompt)
+    extra = phone_extras.parse(prompt)
+    if extra and extra[0] == "claude":       # can take many minutes: run_one does it, not the inbox poller
+        return False
     try:
-        if mode and mode[0] in ("/listen off", "/listen on", "/exit"):
+        if extra:
+            ok, result = phone_extras.handle(*extra)
+            result = result if ok else f"Error: {result}"
+        elif mode and mode[0] in ("/listen off", "/listen on", "/exit"):
             result = listener_control(mode[0])
         else:
             cmd = commands.parse(prompt)
