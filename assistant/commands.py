@@ -171,6 +171,9 @@ def parse(text):
         if query:
             return {"action": "play", "query": query, "service": service}
 
+    m = re.fullmatch(rf"in (?:the |my )?({FOLDER_NAMES})(?: folder)?,? (?:open|show|go to) (?:the |my )?(?:folder |directory )?(?:called |named )?([a-z0-9 _.-]{{2,40}}?)(?: folder| directory)?", t)
+    if m:                           # "in download folder open folder resume"
+        return {"action": "open_folder", "path": f"{m.group(1)}/{m.group(2).strip()}"}
     m = re.match(r"^(?:open|launch|start|show|go to|browse|take me to)\s+(.+)$", t)
     if m:
         rest = m.group(1)
@@ -191,6 +194,9 @@ DRIVE = r"(?:[a-z] drive|drive [a-z]|[a-z]:)"
 
 def _folder_spec(rest):
     """The folder named in 'open ...' (documents, d drive, 'reports folder', 'explorer ... then the downloads folder')."""
+    m = re.fullmatch(rf"(?:the |my )?([a-z0-9 _.-]{{2,40}}?) (?:folder|directory) (?:in|inside|from) (?:the |my )?({FOLDER_NAMES})(?: folder)?", rest)
+    if m:                           # "resume folder in downloads": the folder inside that one, not downloads itself
+        return f"{m.group(2)}/{m.group(1)}"
     last = re.split(r"\b(?:in that|in it|and then|and|then)\s+(?:open|show|go to)\s+|\bin\s+(?=(?:the |my )?(?:" + FOLDER_NAMES + r"))", rest)[-1]
     last = re.sub(r"^(?:the |my |a )+", "", last.strip())
     if re.fullmatch(rf"(?:{FOLDER_NAMES}|{DRIVE})(?: folder| directory)?", last):

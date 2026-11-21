@@ -364,6 +364,46 @@ def find_folder(name, max_depth=3):
     return partial
 
 
+def _closest_child(base, name):
+    """A folder right inside ``base`` named like ``name``: same name ignoring case, then plural/singular, then one
+    that contains it."""
+    try:
+        kids = [k for k in base.iterdir() if k.is_dir()]
+    except OSError:
+        return None
+    want = name.lower().strip()
+    stem = want.rstrip("s")
+    for test in (lambda n: n == want, lambda n: n.rstrip("s") == stem, lambda n: stem in n):
+        hits = sorted((k for k in kids if test(k.name.lower())), key=lambda k: len(k.name))
+        if hits:
+            return hits[0]
+    return None
+
+
+def similar_folders(name, limit=5, max_depth=3):
+    """Folders under the user's folders whose names look like ``name``, closest first (for 'did you mean')."""
+    import difflib
+    want = name.lower().replace("\\", "/").split("/")[-1].strip()
+    stem = want.rstrip("s")
+    seen = {}
+    for root in _search_roots():
+        stack = [(root, 0)]
+        while stack:
+            folder, depth = stack.pop(0)
+            try:
+                kids = [k for k in folder.iterdir() if k.is_dir() and k.name.lower() not in SEARCH_SKIP and not k.name.startswith(".")]
+            except OSError:
+                continue
+            for k in kids:
+                n = k.name.lower()
+                score = max(difflib.SequenceMatcher(None, want, n).ratio(), 0.8 if len(stem) > 2 and stem in n else 0)
+                if score >= 0.6:
+                    seen.setdefault(str(k), score)
+                if depth + 1 < max_depth:
+                    stack.append((k, depth + 1))
+    return [p for p, _ in sorted(seen.items(), key=lambda x: -x[1])[:limit]]
+
+
 def resolve_folder(spec):
     """A folder from what the user said: 'documents', 'd drive', 'C:\\Users\\me\\Work', 'jarvis', 'project reports'."""
     text = (spec or "").strip().strip("\"'")
@@ -377,6 +417,8 @@ def resolve_folder(spec):
     if len(parts) > 1:                     # 'downloads/cte': a folder we know, then the path inside it
         base = resolve_folder(parts[0])
         p = base.joinpath(*parts[1:]) if base else None
+        if p and not p.is_dir() and len(parts) == 2 and base.is_dir():
+            p = _closest_child(base, parts[1]) or p      # "resumes" -> resume, "Resume" -> resume
         return p if p and p.is_dir() else None
     m = re.fullmatch(r"([a-z]):?(?: ?drive)?", low) or re.fullmatch(r"(?:drive )([a-z])", low)
     if m and Path(f"{m.group(1).upper()}:\\").exists():
@@ -407,6 +449,9 @@ def open_folder(path):
         return "Opened the Recycle Bin."
     folder = resolve_folder(spec)
     if folder is None or not folder.is_dir():
+        near = similar_folders(spec)
+        if near:
+            return f"Error: could not find a folder called '{spec}'. Similar folders: {'; '.join(near)}. Ask the user which one."
         return f"Error: could not find a folder called '{spec}'. Ask the user for its full path."
     os.startfile(str(folder))
     return f"Opened {folder} in File Explorer."
