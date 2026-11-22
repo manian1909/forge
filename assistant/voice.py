@@ -493,10 +493,14 @@ class Voice:
         spk = self.ui.speaker
         if duck:
             self.duck.down()
-        spk.say(text)
-        end = time.time() + 40
-        while spk.busy() and time.time() < end:
-            time.sleep(0.05)
+        was, spk.enabled = spk.enabled, True     # a spoken command is answered aloud even with "speak off" (that is for typed chat)
+        try:
+            spk.say(text)
+            end = time.time() + 40
+            while spk.busy() and time.time() < end:
+                time.sleep(0.05)
+        finally:
+            spk.enabled = was
         time.sleep(0.25)
         if duck:
             self.duck.up()
