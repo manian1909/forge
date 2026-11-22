@@ -218,6 +218,7 @@ class Speaker:
         self._pending = 0                 # sentences said or still to be said (queued, being made, or playing)
         self._lock = threading.Lock()
         self._threads = []
+        self._fallback = None             # the offline voice, used when the online one fails
         self.configure(engine, voice, rate)
 
     # ----- engine selection
@@ -263,9 +264,15 @@ class Speaker:
                 continue
             try:
                 item = self.engine.synth(text)
-            except Exception:  # noqa: BLE001 - offline, service hiccup: skip this sentence
-                self._done(epoch)
-                continue
+            except Exception as e:  # noqa: BLE001 - offline, or Microsoft changed the service (403): the offline voice says it
+                if not WindowsEngine.available():
+                    self._done(epoch)
+                    continue
+                if self._fallback is None:
+                    self._fallback = WindowsEngine()          # SAPI picks a female voice (Zira) when none is named
+                    print(f"\n(the online voice failed: {type(e).__name__}; using the offline Windows voice. "
+                          "`pip install -U edge-tts` usually brings the online one back)", flush=True)
+                item = ("offline", text)
             self._ready.put((epoch, item))
 
     def _play_loop(self):
@@ -275,9 +282,12 @@ class Speaker:
                 self._done(epoch)
                 continue
             try:
-                if hasattr(self.engine, "player"):
-                    self.engine.player.stop_flag.clear()
-                self.engine.play(item)
+                if isinstance(item, tuple) and item[0] == "offline":
+                    self._fallback.play(item[1])
+                else:
+                    if hasattr(self.engine, "player"):
+                        self.engine.player.stop_flag.clear()
+                    self.engine.play(item)
             except Exception:  # noqa: BLE001
                 pass
             self._done(epoch)

@@ -998,10 +998,18 @@ class Jarvis:
                 elif kind == "task":                  # a request you spoke: answer it, and read the answer aloud
                     self.console.print(f"[magenta]you (voice)[/magenta] {line}")
                     was, self.speaker.enabled = self.speaker.enabled, True
+                    duck = getattr(getattr(self.bridge, "voice", None), "duck", None)
                     try:
                         self.run_task(line)
+                        if duck:                      # other apps go quiet while her answer is read out
+                            duck.down()
+                            end = time.time() + 120
+                            while self.speaker.busy() and time.time() < end:
+                                time.sleep(0.1)
                     finally:
                         self.speaker.enabled = was
+                        if duck:
+                            duck.up()
                     if self.bridge:
                         self.bridge.after_task()
                 elif line.startswith("/"):

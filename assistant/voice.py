@@ -488,7 +488,7 @@ class Voice:
     def chime(self, kind="ok"):
         self._tone({"ok": [(988, 55), (1319, 75)], "listen": [(1175, 70)], "fail": [(392, 140)]}[kind])
 
-    def speak(self, text, duck=False):    # no ducking: it turns the master volume down, and her voice goes through it too
+    def speak(self, text, duck=True):     # ducks only the other apps (media.Duck), so her voice stays at full volume
         """Say it and wait until it has been said (so the microphone does not hear jarvis)."""
         spk = self.ui.speaker
         if duck:

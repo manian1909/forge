@@ -169,23 +169,54 @@ def set_mute(on):
         press("mute")
 
 
+def _own_pids():
+    import psutil
+    me = psutil.Process()
+    return {me.pid} | {c.pid for c in me.children(recursive=True)}
+
+
+@_com
+def _duck_sessions(level, saved=None):
+    """Set every other app's own volume to ``level`` (0..1) and return {pid: old volume}; with ``saved``, put those back.
+    Jarvis's process and its children (the offline voice) keep theirs, so her voice stays loud over the music."""
+    from pycaw.pycaw import AudioUtilities
+    mine, old = _own_pids(), {}
+    for s in AudioUtilities.GetAllSessions():
+        pid = s.ProcessId
+        if not pid or pid in mine:
+            continue
+        vol = s.SimpleAudioVolume
+        if saved is not None:
+            if pid in saved:
+                vol.SetMasterVolume(saved[pid], None)
+        else:
+            old[pid] = vol.GetMasterVolume()
+            vol.SetMasterVolume(min(old[pid], level), None)
+    return old
+
+
 class Duck:
-    """Lower the volume while jarvis listens or talks (so the music does not drown the voice), then put it back."""
+    """Lower the other apps (music, videos) while jarvis listens or talks, then put each one back. Only their own app
+    volumes change: the master volume, which her voice also goes through, is left alone."""
 
     def __init__(self, level=15):
-        self.level, self.saved = level, None
+        self.level, self.saved, self.depth = level, None, 0
 
     def down(self):
+        self.depth += 1                      # listening, then speaking: nested; the outer up() restores
         if self.saved is None:
-            self.saved = get_volume()
-            if self.saved is not None and self.saved > self.level:
-                set_volume(self.level)
-            else:
+            try:
+                self.saved = _duck_sessions(self.level / 100)
+            except Exception:  # noqa: BLE001 - no audio device or the service is busy: just do not duck
                 self.saved = None
 
     def up(self):
-        if self.saved is not None:
-            set_volume(self.saved)
+        self.depth = max(0, self.depth - 1)
+        if self.saved is not None and self.depth == 0:
+            try:
+                _duck_sessions(0, saved=self.saved)
+            except Exception:  # noqa: BLE001
+                pass
             self.saved = None
 
 
