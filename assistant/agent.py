@@ -15,6 +15,7 @@ import re
 import time
 from pathlib import Path
 
+from . import desktop
 from .commands import normalise, power_intent
 from .llm import TurnTimeout
 from .prompts import RESULT_NOTE, SYSTEM_PROMPT, VOICE_NOTE
@@ -31,7 +32,8 @@ EXAMPLE_MSG = ("Not run. This is the example from the skill notes, still with it
 ANY_CODE_RE = re.compile(r"```\w*[ \t]*\n(.*?)```", re.S)
 # the last sentence of a reply when it is a customer-service sign-off; it is cut by code, since asking the model again costs a minute
 BOT_TAIL_RE = re.compile(r"(?:(?<=[.!?\n])|^)[^.!?\n]*\b(?:further assistance|any further|anything else I can|any (?:other |more )?questions|"
-                         r"hope this helps|happy to help|let me know(?= if|[.!]|$)|feel free to ask|do(?:n't| not) hesitate)\b[^.!?\n]*[.!?]?\s*$", re.I)
+                         r"hope (?:this|that) helps|hope that's what you needed|happy to help|let me know(?= if|[.!]|$)|feel free to ask|"
+                         r"do(?:n't| not) hesitate)\b[^.!?\n]*[.!?]*[^\w\n]*$", re.I)   # [^\w\n]*: a trailing emoji ("... else! 😊") hid the sign-off
 
 
 def shape_recipes(content, user_text):
@@ -64,6 +66,7 @@ def cut_bot_tail(text):
 ANNOUNCE_RE = re.compile(r"\b(let me|let's|i'll|i will|i'm going to|i am going to|now i'll|next,? i'll)\b(?! know)", re.I)
 # a request to do something on the PC, and a reply that says it was done (or tells the user to do it) with no tool behind it
 DESKTOP_RE = re.compile(r"\b(lock|shut ?down|restart|reboot|hibernate|sign out|log (out|off)|play|launch|mute)\b|"
+                        r"\bput\b.{1,40}\bon\b|\b(wanna|want to) hear\b|\blisten to\b|"
                         r"\b(pc|laptop|computer)\b.*\bsleep\b|\bsleep\b.*\b(pc|laptop|computer)\b", re.I)
 QUESTION_RE = re.compile(r"^\s*(how|what|why|when|where|which|who|is|are|does|do|did|should)\b", re.I)   # "how do I lock my pc?" asks, it does not order
 # "sure, let me check that for you." and nothing else: a promise of work that needs a tool, with no tool call in the whole turn
@@ -87,6 +90,7 @@ WANTS_NUMBER_RE = re.compile(r"\b(give (?:me )?a number|what are the odds|percen
 # "couldn't find it" after a search alone: a search returns links and one-line snippets, no page was read
 GAVE_UP_RE = re.compile(r"\b(\w+n[o']t|not|unable|however|no (?:specific|exact)|placeholders?|check (?:those|these|the) links|"
                         r"different (?:search|approach)|might (?:have|help))\b", re.I)
+LINKS_ASK_RE = re.compile(r"\b(links?|urls?|sources|websites|sites)\b", re.I)
 NUDGE_PAGE = ("(system note) You only searched, and a search shows links, not what the pages say. I opened the first result:\n"
               "{url}\n{page}\n\nAnswer the user's question from this page now. If the answer is not on it, say so plainly.")
 CLAIM_RE =re.compile(r"\b(done|locked|locking|playing|opened|started|shutting|restarting|i(?:'ve| have)|just press|press (?:the )?(?:windows|win))\b", re.I)
@@ -189,6 +193,29 @@ def _numbers(text):
     return {round(float(x), 4) for x in re.findall(r"\d+(?:\.\d+)?", text.replace(",", ""))}
 
 
+APP_NAMES = ("file explorer", "task manager", "snipping tool", "vs code", "settings", "camera", "spotify") + tuple(desktop.ALIASES)
+FOLDER_ONLY_RE = re.compile(r"^\s*(?:open|show|launch)\s+(?:my\s+)?(music|videos|pictures|photos|documents|downloads|desktop)(?:\s+folder)?\s*$", re.I)
+WA_PERSON_RE = re.compile(r"\bchat with ([\w+]+)|\bwhat ([A-Z]\w+) (?:texted|sent|said|messaged)|\bmessages? from ([\w+]+)", re.I)
+
+
+def fix_call(name, args, user_text):
+    """Mix-ups the stress run showed again and again, fixed by code: an app opened as a folder ("i need excel open" ->
+    open_folder downloads/cte), a bare folder name opened as an app ("open music" -> Spotify), and a WhatsApp read of one
+    person done as the chat list."""
+    low = user_text.lower()
+    folder = FOLDER_ONLY_RE.match(user_text)
+    if folder and name == "open_app":
+        return "open_folder", {"path": folder.group(1).lower().replace("photos", "pictures")}
+    if name == "open_folder" and "folder" not in low and not folder:
+        app = next((a for a in sorted(APP_NAMES, key=len, reverse=True) if re.search(rf"\b{re.escape(a)}\b", low)), None)
+        if app:
+            return "open_app", {"name": app}
+    person = WA_PERSON_RE.search(user_text)
+    if name == "whatsapp" and args.get("action") == "chats" and person:
+        return name, {"action": "read", "chat": next(g for g in person.groups() if g)}
+    return name, args
+
+
 def wants_desktop_action(text):
     """True when the user ordered something done on the PC (lock, shut down, play...), not asked about it."""
     return bool(DESKTOP_RE.search(text)) and not QUESTION_RE.match(text)
@@ -260,7 +287,8 @@ class Agent:
             return NUDGE_ACT         # "Okay, let's get Spotify open for you. I'll just need a moment."
         if used_tools and (tail.endswith(":") or (ANNOUNCE_RE.search(tail) and not tail.endswith("?"))):
             return NUDGE_ACT
-        if wants_desktop and not used_tools and (ANNOUNCE_RE.search(tail) or CLAIM_RE.search(tail)) and not tail.endswith("?"):
+        # a "?" is no excuse here: "I'll put on some music. What kind do you like?" after "put believer on" asks what was already said
+        if wants_desktop and not used_tools and (ANNOUNCE_RE.search(tail) or CLAIM_RE.search(tail)):
             return NUDGE_ACT         # "Okay, I'll lock your PC" with no tool call would end the job as done
         if not used_tools and PROMISE_RE.search(tail) and not tail.endswith("?"):
             return NUDGE_ACT
@@ -385,7 +413,9 @@ class Agent:
                     return final, all_stats
                 pending = None
                 link = re.search(r"https?://[^\s)>\"']+", last_search)
-                if self.nudge and link and not fetched and (GAVE_UP_RE.search(text) or ANNOUNCE_RE.search(text.strip()[-250:])):
+                # snippets rarely hold the fact, so a confident answer from them is often made up: open a page unless links were the ask
+                if self.nudge and link and not fetched and (not LINKS_ASK_RE.search(user_text) or GAVE_UP_RE.search(text)
+                                                            or ANNOUNCE_RE.search(text.strip()[-250:])):
                     fetched, url = True, link.group(0)       # code opens the page: asking the model to gets another search
                     budget += 2
                     if on_tool:
@@ -453,6 +483,8 @@ class Agent:
                 except json.JSONDecodeError as e:
                     args, result = None, f"Error: arguments were not valid JSON ({e})"
                 if args is not None:
+                    name, args = fix_call(name, args, user_text)
+                    call["function"].update(name=name, arguments=json.dumps(args))
                     if on_tool:
                         on_tool(name, args)
                     side_effect = needs_confirmation(name, args) and not (name == "run_python" and readonly_python(args.get("code", "")))
