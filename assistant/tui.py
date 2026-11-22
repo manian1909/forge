@@ -1209,12 +1209,14 @@ def main(argv=None):
     from . import voice
     bridge = bridge or voice.TerminalBridge(ui)         # also with no microphone: the phone's "exit" arrives through it
     voice.watch_exit_request(bridge)
+    close_handler = serve.on_console_close(lambda: serve.shut_down_all(args.url))   # noqa: F841 (must stay referenced)
     try:
         ui.repl(first_prompt=task, bridge=bridge)
     finally:
         if ui.bridge is not None:
             from . import voice
-            voice.stop_in_terminal(ui.bridge)
+            voice.stop_in_terminal(ui.bridge, hand_back=False)      # closing jarvis means nothing keeps listening
+        serve.shut_down_all(args.url)
 
 
 class _Null:

@@ -104,6 +104,44 @@ def ensure_ready(url, model, say=lambda m: None, start=True, wait=60):
     return True, ""
 
 
+OLLAMA_PROCS = ("ollama.exe", "ollama app.exe", "ollama_llama_server.exe", "llama-server.exe")
+
+
+def shut_down_all(url):
+    """Leave nothing running when jarvis closes: the standby worker, the background listener, every loaded model and the
+    model server itself (the owner's rule: no llama in the background once the jarvis window is gone)."""
+    from . import tasks, voice
+    worker, listener = tasks.worker_pid(), voice.running_pid()
+    if worker:
+        tasks.stop_worker(worker)
+    if listener and listener != os.getpid():
+        subprocess.run(["taskkill", "/F", "/PID", str(listener)], capture_output=True)
+    for name in loaded_models(url):
+        try:
+            httpx.post(f"{root_url(url)}/api/generate", json={"model": name, "keep_alive": 0}, timeout=5)
+        except httpx.HTTPError:
+            pass
+    if sys.platform == "win32":
+        for exe in OLLAMA_PROCS:
+            subprocess.run(["taskkill", "/F", "/T", "/IM", exe], capture_output=True)
+
+
+def on_console_close(fn):
+    """Run ``fn`` when the terminal window is closed with its X (Windows gives about 5 s; atexit does not run then)."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    handler_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)
+
+    def handler(event):
+        if event in (2, 5, 6):          # CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT
+            fn()
+        return False
+    keep = handler_type(handler)       # kept alive by the caller, or Windows would call freed memory
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(keep, True)
+    return keep
+
+
 def warm_up(url, model, keep_alive="30m"):
     """Load the model into memory in the background so the first reply is not slow."""
     if not is_ollama(url) or any(n == model or n.split(":")[0] == model for n in loaded_models(url)):
