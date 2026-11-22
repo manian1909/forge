@@ -86,6 +86,8 @@ TOOL_INFO = {
 
 
 AUTO_COMPACT = 0.85   # compact by itself once the context is this full
+ASK_SPEAK = re.compile(r"\b(speak|say (it|that|this)|read (it|that|this) (out|aloud)|out loud|aloud|tell me (out loud|aloud))\b", re.I)
+assert ASK_SPEAK.search("read it out loud please") and not ASK_SPEAK.search("give me status of job 73")
 JAIL_TOOLS = {"run_python", "run_shell", "write_file"}   # run without asking while they are jailed to the folder
 
 
@@ -165,7 +167,7 @@ class Jarvis:
         self.bridge = self.session = None   # the voice bridge and input line, set by repl()
         self.task_running = False       # a model task is in progress (voice "stop" interrupts it)
         self.speaker = Speaker(cfg.get("voice_engine", "edge"), cfg.get("voice", ""), cfg.get("voice_rate", "+0%"))
-        self.speaker.enabled = bool(getattr(args, "speak", False) or cfg.get("speak"))
+        self.speaker.enabled = bool(getattr(args, "speak", False))   # typed chat is silent unless asked (owner's choice); voice forces speech itself
 
     # ------------------------------------------------------------ the jail
     def setup_jail(self, args):
@@ -517,7 +519,7 @@ class Jarvis:
         reply = self.quick_command(text)
         if reply is not None:
             self.console.print(f"[dim]  (done directly, no model needed)[/dim]\n{reply}\n")
-            self.speaker.say(reply)
+            (self.say_aloud if ASK_SPEAK.search(text) else self.speaker.say)(reply)
             return reply
         pdf = explain.find_pdf(text, self.workspace, [default_folder()])
         if pdf is not None:
@@ -575,7 +577,7 @@ class Jarvis:
             used = ",".join(sorted({s.get("backend", "local") for s in stats}))
             self.console.print(f"[dim]  {tok} tokens, {stats[-1]['tokens_per_sec']:.1f} tok/s, {time.time() - start:.0f}s, "
                                f"{len(stats)} model call(s), via {used}[/dim]")
-        self.speaker.say(answer.replace(VERIFIED_FOOTER, ""))
+        (self.say_aloud if ASK_SPEAK.search(text) else self.speaker.say)(answer.replace(VERIFIED_FOOTER, ""))
         self.transcript += [("you", text), (ASSISTANT_NAME.lower(), answer)]
         self.loaded_skills.update(picked)
         self.forced_skills.clear()

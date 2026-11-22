@@ -367,7 +367,7 @@ def describe(number=None):
             close = sorted(t["near_misses"].values(), key=lambda r: r["rank"])[:3]
             out.append("closest postings that did not qualify:\n" + "\n".join(
                 f"- {r['company']} {r['role']} ({r['stipend']}, batch {r['batch']}): {r['why']}" for r in close))
-        out += [f"{k.replace('_', ' ')}: {t[k]}" for k in ("sheet_file", "result_file", "log_file") if t.get(k)]
+        out += [f"{k.replace('_', ' ')}: {t[k]}" for k in ("sheet_file", "doc_file", "result_file", "log_file") if t.get(k)]
         if t.get("answer") and not t.get("regular"):
             out.append(f"answer: {t['answer'][:600]}")
         results = [m.get("content") or "" for m in t.get("messages", []) if m.get("role") == "tool"][-3:]
