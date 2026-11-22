@@ -124,7 +124,7 @@ def hear(tmp_path, monkeypatch, parts, gain=1.0, tail=7):
 @pytest.mark.parametrize("gain", [1.0, 0.03])        # a normal microphone, and one about 30 times quieter
 def test_jarvis_and_the_command_in_one_breath(tmp_path, monkeypatch, gain):
     ran, said = hear(tmp_path, monkeypatch, [("say", "Jarvis play next song")], gain=gain)
-    assert ran == ["next"] and said == []             # a chime, not a spoken reply, so nothing blocks the next command
+    assert ran == ["next"] and len(said) == 1 and said[0].startswith(("Done", "All set", "There you go", "Got it"))   # every voice command is answered aloud
 
 
 @needs_models
@@ -135,7 +135,7 @@ def test_just_jarvis_then_the_command_after_the_beep(tmp_path, monkeypatch):
 
 @needs_models
 def test_a_second_command_right_after_the_first_needs_no_jarvis(tmp_path, monkeypatch):
-    ran, _ = hear(tmp_path, monkeypatch, [("say", "Jarvis volume up"), ("pause", 1.0), ("say", "previous song")])
+    ran, _ = hear(tmp_path, monkeypatch, [("say", "Jarvis volume up"), ("pause", 3.0), ("say", "previous song")])
     assert ran == ["volume_up", "prev"]
 
 

@@ -70,14 +70,14 @@ def _load_cache():
         return {}
 
 
-def describe_image(png_path):
+def describe_image(png_path, prompt=None):
     """Ask the vision model about one image. Returns text, or a short note saying why it could not."""
     data = base64.b64encode(open(png_path, "rb").read()).decode()
     try:
         r = httpx.post(f"{OLLAMA}/api/chat", timeout=600, json={
             "model": VISION_MODEL, "stream": False, "keep_alive": "2m",
             "options": {"temperature": 0.1, "num_ctx": 4096},
-            "messages": [{"role": "user", "content": DESCRIBE, "images": [data]}]})
+            "messages": [{"role": "user", "content": prompt or DESCRIBE, "images": [data]}]})
         if r.status_code == 404:
             return f"(vision model not installed: run `ollama pull {VISION_MODEL}`)"
         r.raise_for_status()

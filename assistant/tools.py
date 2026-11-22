@@ -294,12 +294,45 @@ TOOL_SCHEMAS = [
         {"number": {"type": "integer", "description": "optional: one job by its /jobs number; -1 is the most recent earlier job, -2 the one before"}},
         [],
     ),
+    _fn(
+        "clipboard",
+        "Read the text the user copied (action read), or put text on the clipboard (action write). Use read for "
+        "'summarise/translate/explain what I copied'.",
+        {"action": {"type": "string", "enum": ["read", "write"]}, "text": {"type": "string", "description": "write: the text"}},
+        ["action"],
+    ),
+    _fn(
+        "read_screen",
+        "Look at the user's screen right now and answer a question about it (an error message, what is open, a "
+        "number). Takes up to a minute.",
+        {"question": {"type": "string", "description": "what to find out, e.g. 'What does the error say?'"}},
+        ["question"],
+    ),
+    _fn(
+        "type_text",
+        "Type text into the window the user has in front (a reply box, a form field). The user approves it first.",
+        {"text": {"type": "string"}, "enter": {"type": "boolean", "description": "press Enter after typing (default false)"}},
+        ["text"],
+    ),
+    _fn(
+        "press_keys",
+        "Press a key or shortcut in the window in front, like ctrl+s, alt+tab, enter, ctrl+shift+t. The user approves it first.",
+        {"keys": {"type": "string"}},
+        ["keys"],
+    ),
+    _fn(
+        "find_files",
+        "Find the user's own documents (pdf, docx, pptx, txt, code) in Documents, Downloads and Desktop by what they "
+        "are about, not only their name: 'the pdf about OS scheduling'. Returns full paths, best first.",
+        {"query": {"type": "string", "description": "what the file is about, in a few words"}},
+        ["query"],
+    ),
 ]
 
 TOOL_NAMES = [t["function"]["name"] for t in TOOL_SCHEMAS]
 
 # tools that change the machine; the CLI asks before running these
-NEEDS_CONFIRMATION = {"run_python", "run_shell", "write_file", "send_email"}
+NEEDS_CONFIRMATION = {"run_python", "run_shell", "write_file", "send_email", "type_text", "press_keys"}
 
 
 def always_ask(name, args=None):
@@ -805,6 +838,26 @@ class Toolbox:
             vocab.remember(chat or to)
         return whatsapp.run(action, chat, to, text, files, limit, count)
 
+    def clipboard(self, action="read", text=None):
+        from . import pc
+        return pc.clipboard(action, text)
+
+    def read_screen(self, question="Describe what is on the screen."):
+        from . import pc
+        return pc.read_screen(question)
+
+    def type_text(self, text, enter=False):
+        from . import pc
+        return pc.type_text(text, enter)
+
+    def press_keys(self, keys):
+        from . import pc
+        return pc.press_keys(keys)
+
+    def find_files(self, query):
+        from . import pc
+        return pc.find_files(query)
+
     def jarvis_jobs(self, number=None):
         from . import tasks
         return tasks.describe(number)
@@ -959,6 +1012,12 @@ GATED_TOOLS = {
     "google_tasks": re.compile(r"\b(tasks?|to-?dos?|remind(?:er)?s?|reminder list)\b", re.I),
     "jarvis_jobs": re.compile(r"\b(jobs?|background|queued?|running|status of)\b", re.I),
     "read_pdf": re.compile(r"\bpdf\b|\.pdf\b", re.I),
+    "clipboard": re.compile(r"\b(copied|clipboard|paste|copy (?:it|this|that))\b", re.I),
+    "read_screen": re.compile(r"\b(screen|on my display|what am i looking at|this error|this window)\b", re.I),
+    "type_text": re.compile(r"\b(type|fill|reply (?:to|in) this|write (?:it|this) (?:in|into))\b", re.I),
+    "press_keys": re.compile(r"\b(press|shortcut|hit (?:enter|ctrl|alt))\b|\b(ctrl|alt)\+", re.I),
+    "find_files": re.compile(r"\b(find|where(?:'s| is)|locate|look for|search (?:my|for))\b.*\b(files?|pdfs?|docs?|documents?|notes?|"
+                             r"slides?|ppts?|assignments?|reports?)\b", re.I),
     "http_request": re.compile(r"\b(api|apis|weather|http|endpoint|json api|webhook|post request)\b|\{\{\w+\}\}", re.I),
 }
 

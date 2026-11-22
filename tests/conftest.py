@@ -22,3 +22,10 @@ def _own_vocab(tmp_path, monkeypatch):
     """Songs and names the tests play or message must not land in the owner's real ~/.forge/vocab.json."""
     from assistant import vocab
     monkeypatch.setattr(vocab, "_path", lambda: tmp_path / "vocab.json")
+
+
+@pytest.fixture(autouse=True)
+def _own_routines(tmp_path, monkeypatch):
+    from assistant import pc, routines
+    monkeypatch.setattr(routines, "_file", lambda: tmp_path / "routines.json")
+    monkeypatch.setattr(pc, "_index_file", lambda: tmp_path / "file_index.json")

@@ -507,6 +507,11 @@ class Jarvis:
         return full
 
     def run_task(self, text):
+        from . import routines
+        steps = routines.expand(text)
+        if steps:
+            self.console.print(f"[dim]  routine: {steps}[/dim]")
+            text = steps
         reply = self.quick_command(text)
         if reply is not None:
             self.console.print(f"[dim]  (done directly, no model needed)[/dim]\n{reply}\n")
