@@ -626,7 +626,7 @@ class Voice:
 
     def process(self, audio, woke):
         """A finished utterance: is it for jarvis, and what does it say?"""
-        following = time.time() < self.follow_until
+        following = time.time() < self.follow_until and not self.media_playing()   # a song or video is not you replying
         segs = self.fast.run(audio)
         fast_text = " ".join(s["text"].strip() for s in segs).strip()
         addressed = woke or is_wake(fast_text)
@@ -653,6 +653,27 @@ class Voice:
             return self.prompt_mode() if addressed else None
         self.dispatch(text, heard)
 
+    def watch_battery(self, low=15, every_s=120):
+        """Say it once when the battery drops to ``low`` % unplugged (again only after it has been charged)."""
+        import psutil
+        warned = False
+        while not self.stop.is_set():
+            b = psutil.sensors_battery()
+            if b is not None:
+                if b.power_plugged or b.percent > low:
+                    warned = False
+                elif not warned:
+                    warned = True
+                    self.log(f"  battery at {b.percent:.0f}%")
+                    self.speak(f"Boss, battery is at {b.percent:.0f} percent. Plug in the charger.")
+            self.stop.wait(every_s)
+
+    def media_playing(self):
+        try:
+            return media.others_playing()
+        except Exception:  # noqa: BLE001 - no audio API: behave as before
+            return False
+
     def chatter(self, line):
         """Speech that was not meant for Jarvis (music, a video, the room) goes to a file, not into the chat."""
         try:
@@ -666,6 +687,7 @@ class Voice:
         tasks.rotate(forge_home() / "voice-chatter.log")
         self.mic.start()
         threading.Thread(target=self.fast.load, daemon=True).start()
+        threading.Thread(target=self.watch_battery, daemon=True).start()
         self.log("listening: say 'Jarvis' and then what you want. Ctrl+C stops.")
         if media.mic_muted():
             self.log("WARNING: your microphone is muted in Windows (Settings > System > Sound > Input), so I cannot hear you.")
@@ -688,7 +710,7 @@ class Voice:
                 continue
             try:
                 if event == "early":
-                    if time.time() < self.follow_until:
+                    if time.time() < self.follow_until and not self.media_playing():
                         continue                                    # follow-up: no need for the name
                     text = " ".join(s["text"] for s in self.fast.run(self.det.audio()))
                     if is_wake(text):

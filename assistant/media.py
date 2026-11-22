@@ -195,6 +195,18 @@ def _duck_sessions(level, saved=None):
     return old
 
 
+@_com
+def others_playing(threshold=0.01):
+    """True while another app (a song, a video) is making sound right now; jarvis's own voice does not count."""
+    from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+    mine = _own_pids()
+    for s in AudioUtilities.GetAllSessions():
+        if s.ProcessId and s.ProcessId not in mine:
+            if s._ctl.QueryInterface(IAudioMeterInformation).GetPeakValue() > threshold:
+                return True
+    return False
+
+
 class Duck:
     """Lower the other apps (music, videos) while jarvis listens or talks, then put each one back. Only their own app
     volumes change: the master volume, which her voice also goes through, is left alone."""
