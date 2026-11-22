@@ -295,6 +295,15 @@ TOOL_SCHEMAS = [
         [],
     ),
     _fn(
+        "set_alarm",
+        "Set an alarm or a timed reminder that rings on this PC (wakes it from sleep), or list or cancel them. Use it for "
+        "'wake me up at...', 'alarm for...', 'remind me at/in ... to ...'. Never play music for these.",
+        {"action": {"type": "string", "enum": ["set", "list", "cancel"]},
+         "time": {"type": "string", "description": "set: like '3:30 pm', '7 am tomorrow', 'in 10 minutes'"},
+         "message": {"type": "string", "description": "set: what to remind about (empty for a plain alarm)"}},
+        ["action"],
+    ),
+    _fn(
         "clipboard",
         "Read the text the user copied (action read), or put text on the clipboard (action write). Use read for "
         "'summarise/translate/explain what I copied'.",
@@ -838,6 +847,15 @@ class Toolbox:
             vocab.remember(chat or to)
         return whatsapp.run(action, chat, to, text, files, limit, count)
 
+    def set_alarm(self, action="set", time=None, message=""):
+        from . import alarms
+        if action != "set":
+            return alarms.run({"op": action})
+        when = alarms.when_from(time or "")
+        if when is None:
+            return f"Error: could not read the time {time!r}; ask the user for it like '3:30 pm'."
+        return alarms.schedule(when, message or "", "reminder" if message else "alarm")
+
     def clipboard(self, action="read", text=None):
         from . import pc
         return pc.clipboard(action, text)
@@ -1012,6 +1030,7 @@ GATED_TOOLS = {
     "google_tasks": re.compile(r"\b(tasks?|to-?dos?|remind(?:er)?s?|reminder list)\b", re.I),
     "jarvis_jobs": re.compile(r"\b(jobs?|background|queued?|running|status of)\b", re.I),
     "read_pdf": re.compile(r"\bpdf\b|\.pdf\b", re.I),
+    "set_alarm": re.compile(r"\b(alarms?|wake me|wake up|remind(?:er)?s?|(?:at|by|for) \d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m|p\.?m))\b", re.I),
     "clipboard": re.compile(r"\b(copied|clipboard|paste|copy (?:it|this|that))\b", re.I),
     "read_screen": re.compile(r"\b(screen|on my display|what am i looking at|this error|this window)\b", re.I),
     "type_text": re.compile(r"\b(type|fill|reply (?:to|in) this|write (?:it|this) (?:in|into))\b", re.I),

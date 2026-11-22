@@ -26,3 +26,17 @@ def test_parse():
 def test_every_voice_command_is_answered():
     assert spoken_ack("Started notepad.").endswith("Started notepad.")
     assert spoken_ack("Error: no such app") == "Error: no such app"
+
+
+def test_times_spoken_as_words():
+    assert alarms.when_from("wake me at three-thirty PM.", NOW) == dt.datetime(2026, 11, 22, 15, 30)
+    assert alarms.when_from("wake me at half past seven", NOW) == dt.datetime(2026, 11, 22, 7, 30)
+    assert alarms.when_from("alarm at quarter to six pm", NOW) == dt.datetime(2026, 11, 22, 17, 45)
+    assert alarms.when_from("wake me at five pm", NOW) == dt.datetime(2026, 11, 22, 17, 0)
+    assert alarms.when_from("At 3.30 PM.", NOW) == dt.datetime(2026, 11, 22, 15, 30)
+
+
+def test_the_model_gets_an_alarm_tool_not_music():
+    from assistant.tools import tools_for
+    for t in ("wake me at three-thirty PM.", "At 3.30 PM.", "set a reminder"):
+        assert "set_alarm" in {x["function"]["name"] for x in tools_for(t)}

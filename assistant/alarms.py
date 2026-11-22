@@ -45,9 +45,28 @@ def _save(data):
     _file().write_text(json.dumps(data, indent=1), encoding="utf-8")
 
 
+HOURS = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)}
+MINUTES = {"o'clock": 0, "oclock": 0, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "twenty five": 25, "thirty": 30,
+           "thirty five": 35, "forty": 40, "forty five": 45, "fifty": 50, "fifty five": 55}
+_H = "|".join(HOURS)
+_M = "|".join(sorted(MINUTES, key=len, reverse=True)).replace(" ", r"[\s-]")
+
+
+def spoken_clock(text):
+    """Whisper writes times as words: "three-thirty", "half past seven", "quarter to six", "five pm" -> digits."""
+    t = re.sub(r"\b(?:half past|half)\s+(\d{1,2}|" + _H + r")\b", lambda m: f"{HOURS.get(m.group(1).lower(), m.group(1))}:30", text, flags=re.I)
+    t = re.sub(r"\bquarter past\s+(\d{1,2}|" + _H + r")\b", lambda m: f"{HOURS.get(m.group(1).lower(), m.group(1))}:15", t, flags=re.I)
+    t = re.sub(r"\bquarter to\s+(\d{1,2}|" + _H + r")\b",
+               lambda m: f"{(int(HOURS.get(m.group(1).lower(), m.group(1))) - 2) % 12 + 1}:45", t, flags=re.I)
+    t = re.sub(rf"\b({_H}|\d{{1,2}})[\s-]+({_M})\b",
+               lambda m: f"{HOURS.get(m.group(1).lower(), m.group(1))}:{MINUTES[re.sub(r'[\s-]+', ' ', m.group(2).lower())]:02d}", t, flags=re.I)
+    return re.sub(rf"\b({_H})(?=\s*(?:a\.?m|p\.?m)\b)", lambda m: str(HOURS[m.group(1).lower()]), t, flags=re.I)
+
+
 def when_from(text, now=None):
     """The datetime a spoken time means, or None. A clock time already past today means tomorrow."""
     now = now or dt.datetime.now()
+    text = spoken_clock(text)
     m = IN_RE.search(text)
     if m:
         n = int(m.group(1)) if m.group(1).isdigit() else NUM_WORDS[m.group(1).lower()]
