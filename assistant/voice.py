@@ -579,7 +579,7 @@ class Voice:
             except Exception as e:  # noqa: BLE001
                 return Reply(speak=f"I couldn't do that. {type(e).__name__}")
             bad = result.startswith(("Error", "Could not"))
-            return Reply(speak=result if bad else "", chime=not bad, note=result)
+            return Reply(speak=spoken_ack(result), chime=not bad, note=result)    # every voice command gets a spoken answer
         self.log("  not a simple command, asking the model")
         return Reply(speak=self.ask_model(text), llm=True)
 
@@ -710,6 +710,18 @@ class Voice:
 
 # ------------------------------------------------------------------------------- the terminal chat
 WAKE_PROMPT = "\x00voice"
+ACKS = ("Done, boss.", "Done.", "All set, boss.", "There you go.", "Got it, boss.")
+
+
+def spoken_ack(result):
+    """What jarvis says after a quick command: errors as they are, a short result with "done" in front, else just "done"."""
+    import random
+    result = (result or "").strip()
+    if result.startswith(("Error", "Could not")) or "boss" in result.lower():
+        return result
+    if result and len(result) <= 70:
+        return f"{random.choice(ACKS)} {result}"
+    return random.choice(ACKS)
 
 
 class TerminalBridge:
@@ -749,7 +761,7 @@ class TerminalBridge:
             except Exception as e:  # noqa: BLE001
                 result = f"Could not do that: {type(e).__name__}"
             bad = result.startswith(("Error", "Could not"))
-            return Reply(speak=result if bad else "", chime=not bad, note=result)
+            return Reply(speak=spoken_ack(result), chime=not bad, note=result)    # every voice command gets a spoken answer
         self.inbox.put(("task", text, ""))
         self.poke()
         return Reply(llm=True, note="sent to the chat")

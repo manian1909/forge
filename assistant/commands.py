@@ -132,6 +132,10 @@ def parse(text):
         return None
     if MULTI_STEP.search(t):        # several steps in order go to the model; the one command inside would skip the rest
         return None
+    from . import alarms
+    alarm = alarms.parse(text)      # the raw text: normalise turns 6:30 into "6 30"
+    if alarm:
+        return {"action": "alarm", **alarm}
     for action, pattern in PATTERNS:
         if re.match(pattern, t):
             return {"action": action}
@@ -215,6 +219,9 @@ def run(cmd, toolbox=None):
         from . import desktop, vocab
         vocab.remember(cmd["query"])
         return desktop.play_music(cmd["query"], cmd.get("service", "youtube_music"))
+    if action == "alarm":
+        from . import alarms
+        return alarms.run(cmd)
     if action in ("time", "battery", "screenshot"):
         from . import desktop
         if action == "screenshot":
