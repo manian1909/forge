@@ -91,9 +91,52 @@ def when_from(text, now=None):
     return None
 
 
+TUNE_RE = re.compile(r"\b(?:set|change|make|use)\b.*?\b(?:alarm|reminder)s?\s*(?:tune|sound|ringtone|song|music)\b"
+                     r"(?:\s+(?:to|as|=))?\s*(.*)$", re.I)
+AUDIO_EXT = {".mp3", ".wav", ".m4a", ".wma", ".aac", ".flac"}
+
+
+def find_tune(name):
+    """An audio file on this PC for a path or a spoken song name (Music, Downloads, Desktop, Videos), or None."""
+    from pathlib import Path
+    name = name.strip().strip("\"'").strip(" .")
+    p = Path(name).expanduser()
+    if p.is_file() and p.suffix.lower() in AUDIO_EXT:
+        return p
+    if not name:
+        return None
+    from rapidfuzz import fuzz
+    best, score = None, 0
+    for folder in ("Music", "Downloads", "Desktop", "Videos", "OneDrive/Music"):
+        root = Path.home() / folder
+        if not root.is_dir():
+            continue
+        for f in root.rglob("*"):
+            if f.suffix.lower() in AUDIO_EXT:
+                s = fuzz.token_set_ratio(name.lower(), f.stem.lower())
+                if s > score:
+                    best, score = f, s
+    return best if score >= 70 else None
+
+
+def set_tune(name):
+    from .tui import save_config
+    if re.fullmatch(r"\s*(?:default|beeps?|normal|reset)\s*", name or "", re.I):
+        save_config(alarm_tune="")
+        return "Okay boss, alarms will beep again."
+    f = find_tune(name)
+    if f is None:
+        return f"I couldn't find a song called '{name.strip()}' in Music, Downloads or Desktop. Give me the full path?"
+    save_config(alarm_tune=str(f))
+    return f"Done boss, your alarms will now play {f.stem}."
+
+
 def parse(text):
-    """{"op": "set", "when": datetime, "message": str, "kind": "alarm"|"reminder"} or {"op": "list"} / {"op": "cancel"},
-    or None when this is not about alarms."""
+    """{"op": "set", "when": datetime, "message": str, "kind": "alarm"|"reminder"} or {"op": "list"} / {"op": "cancel"}
+    / {"op": "tune", "name": str}, or None when this is not about alarms."""
+    m = TUNE_RE.search(text or "")
+    if m:
+        return {"op": "tune", "name": m.group(1)}
     if not TRIGGER_RE.search(text or "") and not LIST_RE.search(text or ""):
         return None
     if CANCEL_RE.search(text):
@@ -168,6 +211,8 @@ def run(cmd):
         return describe()
     if cmd["op"] == "cancel":
         return cancel_all()
+    if cmd["op"] == "tune":
+        return set_tune(cmd["name"])
     return schedule(cmd["when"], cmd["message"], cmd["kind"])
 
 
@@ -185,25 +230,32 @@ def fire(aid):
 
     def ring():
         import winsound
-        from .speech import Speaker
+        from .speech import Mp3Player, Speaker
         from .tui import load_config
         cfg = load_config()
         spk = Speaker(cfg.get("voice_engine", "edge"), cfg.get("voice", ""), cfg.get("voice_rate", "+0%"))
         spk.enabled = True
+        tune = cfg.get("alarm_tune") or ""
+        player = Mp3Player(alias="forge_alarm")
+        player.stop_flag = done                 # pressing OK stops the song at once
         end = time.time() + RING_S
         while not done.is_set() and time.time() < end:
             spk.say(line)
             while spk.busy() and not done.is_set():
                 time.sleep(0.1)
-            for _ in range(6):
+            if tune and player.play(tune):      # the whole song, then the line again
+                continue
+            for _ in range(6):                  # no tune, or the file is gone: beeps
                 if done.is_set():
                     break
                 winsound.Beep(880, 300)
                 time.sleep(0.2)
             done.wait(4)
-    threading.Thread(target=ring, daemon=True).start()
+    t = threading.Thread(target=ring, daemon=True)
+    t.start()
     ctypes.windll.user32.MessageBoxW(0, line, "Jarvis " + a["kind"], 0x40 | 0x40000 | 0x1000)   # info, topmost, system modal
     done.set()
+    t.join(2)
     data = load()
     data.pop(aid, None)
     _save(data)

@@ -73,9 +73,10 @@ def split_sentences(text, max_len=260):
 class Mp3Player:
     """Plays an mp3 through Windows' built-in MCI (no extra packages); can be stopped from another thread."""
 
-    def __init__(self):
+    def __init__(self, alias="forge_tts"):
         self._mci = ctypes.windll.winmm.mciSendStringW if os.name == "nt" else None
         self.stop_flag = threading.Event()
+        self.alias = alias
 
     def _cmd(self, command):
         buf = ctypes.create_unicode_buffer(128)
@@ -85,11 +86,11 @@ class Mp3Player:
     def play(self, path):
         if self._mci is None:
             return
-        alias = "forge_tts"
+        alias = self.alias
         self._cmd(f"close {alias}")
         err, _ = self._cmd(f'open "{path}" type mpegvideo alias {alias}')
         if err:
-            return
+            return False
         try:
             self._cmd(f"play {alias}")
             while not self.stop_flag.is_set():
@@ -100,6 +101,7 @@ class Mp3Player:
             self._cmd(f"stop {alias}")
         finally:
             self._cmd(f"close {alias}")
+        return True
 
 
 class EdgeEngine:

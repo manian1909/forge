@@ -40,3 +40,20 @@ def test_the_model_gets_an_alarm_tool_not_music():
     from assistant.tools import tools_for
     for t in ("wake me at three-thirty PM.", "At 3.30 PM.", "set a reminder"):
         assert "set_alarm" in {x["function"]["name"] for x in tools_for(t)}
+
+
+def test_alarm_tune_from_a_song_on_the_pc(tmp_path, monkeypatch):
+    assert alarms.parse("jarvis set my alarm tune to believer")["op"] == "tune"
+    assert alarms.parse("change the alarm sound to C:/x.mp3")["name"] == "C:/x.mp3"
+    assert alarms.parse("wake me up at 6")["op"] == "set"
+    (tmp_path / "Music").mkdir()
+    song = tmp_path / "Music" / "Imagine Dragons - Believer.mp3"
+    song.write_bytes(b"x")
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    assert alarms.find_tune("believer") == song
+    assert alarms.find_tune(str(song)) == song
+    assert alarms.find_tune("some other song") is None
+    from assistant.tui import load_config
+    assert "Believer" in alarms.set_tune("believer") and load_config()["alarm_tune"] == str(song)
+    alarms.set_tune("default")
+    assert load_config()["alarm_tune"] == ""
