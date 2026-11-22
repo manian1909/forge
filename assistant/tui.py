@@ -1234,6 +1234,10 @@ def main(argv=None):
     from . import voice
     bridge = bridge or voice.TerminalBridge(ui)         # also with no microphone: the phone's "exit" arrives through it
     voice.watch_exit_request(bridge)
+    face = None
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        from . import avatar
+        face = avatar.start_for(ui, bridge)       # shows while she listens or talks
     close_handler = serve.on_console_close(lambda: serve.shut_down_all(args.url))   # noqa: F841 (must stay referenced)
     if not os.environ.get("PYTEST_CURRENT_TEST"):
         from . import daily
@@ -1248,6 +1252,9 @@ def main(argv=None):
         if ui.bridge is not None:
             from . import voice
             voice.stop_in_terminal(ui.bridge, hand_back=False)      # closing jarvis means nothing keeps listening
+        if face:
+            face.stop.set()
+            time.sleep(0.2)
         serve.shut_down_all(args.url)
 
 
