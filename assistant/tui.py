@@ -1235,6 +1235,13 @@ def main(argv=None):
     bridge = bridge or voice.TerminalBridge(ui)         # also with no microphone: the phone's "exit" arrives through it
     voice.watch_exit_request(bridge)
     close_handler = serve.on_console_close(lambda: serve.shut_down_all(args.url))   # noqa: F841 (must stay referenced)
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        from . import daily
+        try:
+            if daily.start_if_due():
+                console.print("[dim]Today's self check started in the background (once a day; see ~/.forge/daily.log).[/dim]")
+        except OSError:
+            pass
     try:
         ui.repl(first_prompt=task, bridge=bridge)
     finally:

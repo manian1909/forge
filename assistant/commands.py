@@ -132,7 +132,10 @@ def parse(text):
         return None
     if MULTI_STEP.search(t):        # several steps in order go to the model; the one command inside would skip the rest
         return None
-    from . import alarms
+    from . import alarms, memory
+    mem = memory.parse(text)
+    if mem:
+        return {"action": "memory", **mem}
     alarm = alarms.parse(text)      # the raw text: normalise turns 6:30 into "6 30"
     if alarm:
         return {"action": "alarm", **alarm}
@@ -222,6 +225,9 @@ def run(cmd, toolbox=None):
     if action == "alarm":
         from . import alarms
         return alarms.run(cmd)
+    if action == "memory":
+        from . import memory
+        return memory.run(cmd)
     if action in ("time", "battery", "screenshot"):
         from . import desktop
         if action == "screenshot":

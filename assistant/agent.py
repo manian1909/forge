@@ -257,12 +257,16 @@ class Agent:
 
     def _voiced(self):
         """The conversation as the model gets it: VOICE_NOTE under the newest user or tool message (a copy; nothing is stored)."""
-        last = self.messages[-1]
+        from . import memory
+        msgs, extra = self.messages, memory.block()
+        if extra and msgs and msgs[0]["role"] == "system":
+            msgs = [{**msgs[0], "content": msgs[0]["content"] + extra}] + msgs[1:]
+        last = msgs[-1]
         if not self.voice or last["role"] not in ("user", "tool") or not isinstance(last.get("content"), str) or \
                 last["content"].startswith("(system note)"):     # a push to act stands alone
-            return self.messages
+            return msgs
         note = RESULT_NOTE if last["role"] == "tool" else VOICE_NOTE
-        return self.messages[:-1] + [{**last, "content": f"{last['content']}\n\n{note}"}]
+        return msgs[:-1] + [{**last, "content": f"{last['content']}\n\n{note}"}]
 
     # ------------------------------------------------------------ safety nets
     def _nudge_for(self, text, used_tools, nudges, cut=False, wants_desktop=False, user_text=""):

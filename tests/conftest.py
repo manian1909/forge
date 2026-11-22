@@ -35,3 +35,11 @@ def _own_routines(tmp_path, monkeypatch):
 def _own_failures(tmp_path, monkeypatch):
     from assistant import failures
     monkeypatch.setattr(failures, "path", lambda: tmp_path / "failures.jsonl")
+
+
+@pytest.fixture(autouse=True)
+def _own_memory_and_config(tmp_path, monkeypatch):
+    from assistant import daily, memory, tui
+    monkeypatch.setattr(memory, "_file", lambda: tmp_path / "memory.json")
+    monkeypatch.setattr(daily, "_file", lambda: tmp_path / "daily.json")
+    monkeypatch.setattr(tui, "config_path", lambda: tmp_path / "config.json")
