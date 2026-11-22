@@ -51,7 +51,7 @@ RULES = [
     (r"^(?:learning|learn) on$|^(?:start|turn on) learning$", "/learn on", "Learning on."),
     (r"^(?:learning|learn) off$|^(?:stop|turn off) learning$", "/learn off", "Learning off."),
     (r"^(?:mark|that was|that s|rate) (?:that |it )?(?:as )?(?:a )?good(?: example| job)?$|^good job$", "/good", "Saved as a good example."),
-    (r"^(?:mark|that was|that s|rate) (?:that |it )?(?:as )?(?:a )?(?:bad|wrong)(?: example)?$|^forget that example$", "/bad", "Forgotten."),
+    (r"^(?:mark|that was|that s|rate) (?:that |it )?(?:as )?(?:a )?(?:bad|wrong)(?: example)?$|^forget that example$|^(?:you got (?:it|that) wrong|wrong answer|that (?:s|is) not what i (?:asked|said|meant)|you messed (?:it |that )?up|that didn t work)$", "/bad", "Sorry boss, noted. I'll learn from that."),
     (r"^(?:exit|quit|close|goodbye|good bye|bye|bye bye)(?: jarvis| the terminal| the chat| yourself| the app)?$|^(?:exit|quit) (?:jarvis|the app)$|^turn yourself off$", "/exit", "Goodbye."),
     # "shut down" alone is no longer here: it may mean the PC (see commands.power_intent), and the model has the power tool
     (r"^(?:stop|quit) (?:listening|hearing)(?: to me)?$|^(?:don t|do not) (?:listen|hear)(?: to me)?$|^mute yourself$|^go to sleep$|^stop the (?:mic|microphone)$|^(?:turn|switch) (?:off )?(?:the )?(?:mic|microphone)(?: off)?$", "/listen off", LISTEN_OFF),

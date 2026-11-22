@@ -13,7 +13,7 @@ MAX_FACTS = 40                      # shortcut: all facts go in every prompt; pa
 REMEMBER_RE = re.compile(r"^\s*(?:please\s+)?(?:remember|note|keep in mind|don'?t forget)(?:\s+(?:that|this))?[:,]?\s+(.{3,})$", re.I)
 FORGET_RE = re.compile(r"^\s*forget\s+(?:that\s+|about\s+)?(.+)$", re.I)
 RECALL_RE = re.compile(r"\bwhat (?:do|did) you (?:remember|know) about me\b|\bwhat do you remember\b", re.I)
-EVERYTHING_RE = re.compile(r"^(?:everything|it all|all of it|all)\W*$", re.I)
+EVERYTHING_RE = re.compile(r"^(?:everything|all) (?:about me|you (?:know|remember)(?: about me)?)\W*$", re.I)   # bare "forget everything" resets the chat
 
 
 def _file():
@@ -49,7 +49,7 @@ def parse(text):
     if m and not re.match(r"^\s*(?:remind|to\s)", m.group(1), re.I):       # "remember to call mom at 5" is a reminder
         return {"op": "remember", "fact": m.group(1)}
     m = FORGET_RE.match(t)
-    if m and not re.search(r"\b(it|this)\s*$", t, re.I):
+    if m and not re.search(r"\b(it|this)\s*$|^\s*forget (?:everything|it all|that example)\W*$", t, re.I):
         return {"op": "forget", "what": m.group(1)}
     return None
 

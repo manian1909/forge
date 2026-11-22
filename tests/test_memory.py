@@ -11,7 +11,8 @@ def test_remember_recall_forget():
     assert "Priya" in commands.run(commands.parse("what do you remember about me"))
     assert "forgotten" in commands.run(commands.parse("forget that my exam is on friday"))
     assert memory.facts() == ["Priya is the boss's sister"]
-    commands.run(commands.parse("forget everything"))
+    assert commands.parse("forget everything") is None or commands.parse("forget everything")["action"] != "memory"
+    commands.run(commands.parse("forget everything you know about me"))
     assert memory.facts() == []
 
 
