@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import commands, desktop, media, tasks, voicemodes
+from . import commands, desktop, media, tasks, vocab, voicemodes
 from .session import forge_home
 
 RATE = 16000
@@ -280,8 +280,9 @@ class Mic:
 class Transcriber:
     """Whisper on the CPU. Loaded when first needed (or in the background) and freed after a while if ``idle_unload_s``."""
 
-    def __init__(self, size="small.en", idle_unload_s=600, threads=None):
+    def __init__(self, size="small.en", idle_unload_s=600, threads=None, careful=False):
         self.size, self.idle_unload_s = size, idle_unload_s
+        self.careful = careful       # the command model: a wider beam and your own names as hotwords (about 0.4 s more)
         self.threads = threads or min(8, os.cpu_count() or 4)
         self.model = None
         self.last_used = 0.0
@@ -310,9 +311,10 @@ class Transcriber:
         if 0 < peak < 0.5:
             pcm = pcm * min(0.8 / peak, 20.0)           # a quiet microphone: bring the voice up to a normal level first
         segs, _ = self.load().transcribe(
-            pcm, language=language, beam_size=1, temperature=0.0, vad_filter=True,
+            pcm, language=language, beam_size=5 if self.careful else 1, temperature=0.0, vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 200}, condition_on_previous_text=False,
-            initial_prompt=prompt, no_speech_threshold=0.6, log_prob_threshold=-1.0)
+            initial_prompt=prompt, no_speech_threshold=0.6, log_prob_threshold=-1.0,
+            hotwords=vocab.hotwords() if self.careful else None)
         return [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob,
                  "compression_ratio": s.compression_ratio} for s in segs]
 
@@ -458,7 +460,7 @@ class Voice:
         self.mic = source or Mic(find_mic(mic))
         self.stop = threading.Event()
         self.fast = Transcriber(fast, idle_unload_s=0, threads=3)       # always loaded: it checks for "Jarvis"
-        self.stt = Transcriber(whisper)                                   # the careful one, for the actual command
+        self.stt = Transcriber(whisper, careful=True)                                 # the careful one, for the actual command
         self.duck = media.Duck(15)
         self.det = Detector()
         self.handler = handler or self.service_handler
@@ -720,9 +722,15 @@ class TerminalBridge:
         self.inbox = queue.Queue()
         self.session = None
         self.voice = None
+        self.last_voice = None
 
     def handler(self, text, heard):                      # runs on the voice thread
         ui = self.ui
+        fixed = vocab.correct(text)
+        if fixed != text:
+            self.voice and self.voice.log(f"  corrected: {text!r} -> {fixed!r}")
+            text = fixed
+        self.last_voice = (text, time.time())           # a retyped version soon after teaches vocab.learn
         if voicemodes.is_stop(text) and desktop.power_pending():
             return Reply(speak=desktop.power("cancel"))       # "never mind" right after "shut down my pc" stops the shutdown
         if voicemodes.is_stop(text) and getattr(ui, "task_running", False):

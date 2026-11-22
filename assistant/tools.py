@@ -767,7 +767,8 @@ class Toolbox:
 
     # desktop actions run in this process, outside the jail (see desktop.py)
     def play_music(self, query, service="youtube_music"):
-        from . import desktop
+        from . import desktop, vocab
+        vocab.remember(query)                  # so the voice side hears this title right next time
         return desktop.play_music(query, service)
 
     def open_url(self, url):
@@ -799,7 +800,9 @@ class Toolbox:
         return gtasks.run(lookup_key, action, title, notes, due, task_id, list_id, show_done)
 
     def whatsapp(self, action, chat=None, to=None, text=None, files=None, limit=20, count=None):
-        from . import whatsapp
+        from . import vocab, whatsapp
+        if chat or to:
+            vocab.remember(chat or to)
         return whatsapp.run(action, chat, to, text, files, limit, count)
 
     def jarvis_jobs(self, number=None):

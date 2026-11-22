@@ -15,3 +15,10 @@ def _own_sandbox_roots():
     yield
     tools._JAIL_ROOTS.clear()
     tools._JAIL_ROOTS.update(saved)
+
+
+@pytest.fixture(autouse=True)
+def _own_vocab(tmp_path, monkeypatch):
+    """Songs and names the tests play or message must not land in the owner's real ~/.forge/vocab.json."""
+    from assistant import vocab
+    monkeypatch.setattr(vocab, "_path", lambda: tmp_path / "vocab.json")

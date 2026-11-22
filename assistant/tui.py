@@ -975,6 +975,13 @@ class Jarvis:
                     if not line:
                         continue
                     item = ("keys", line, "")
+                    heard = getattr(self.bridge, "last_voice", None)
+                    if heard and time.time() - heard[1] < 90 and not line.startswith("/"):   # you retyped what was misheard
+                        from . import vocab
+                        self.bridge.last_voice = None
+                        taught = vocab.learn(heard[0], line)
+                        if taught:
+                            self.console.print("[dim]voice: learned " + ", ".join(f"'{a}' -> '{b}'" for a, b in taught.items()) + "[/dim]")
                 kind, line, say = item
                 if kind == "cmd":                     # a mode phrase: the same as typing the slash command
                     self.console.print(f"[magenta]voice[/magenta] {line}")

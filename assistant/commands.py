@@ -212,7 +212,8 @@ def run(cmd, toolbox=None):
     """Do a parsed command; returns a short sentence to show or say."""
     action = cmd["action"]
     if action == "play":
-        from . import desktop
+        from . import desktop, vocab
+        vocab.remember(cmd["query"])
         return desktop.play_music(cmd["query"], cmd.get("service", "youtube_music"))
     if action in ("time", "battery", "screenshot"):
         from . import desktop
