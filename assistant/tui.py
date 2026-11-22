@@ -187,9 +187,11 @@ class Jarvis:
         """A background task has nobody to answer prompts (jailed tools still run) and no time limit: it must finish."""
         if background and (saved := load_config().get("model")) and saved != self.llm.model:
             self.use_model(saved)           # "switch model to X" from the phone, picked up at the next job
-        return Agent(self.agent_llm, self.make_toolbox(), confirm=self.auto_runs if background else self.confirm,
-                     max_steps=14, max_history=200, verify_code=not self.args.no_verify,
-                     max_seconds=None if background else self.args.turn_timeout or None, no_refuse=not self.args.allow_refusals)
+        agent = Agent(self.agent_llm, self.make_toolbox(), confirm=self.auto_runs if background else self.confirm,
+                      max_steps=14, max_history=200, verify_code=not self.args.no_verify,
+                      max_seconds=None if background else self.args.turn_timeout or None, no_refuse=not self.args.allow_refusals)
+        agent.record_failures, agent.failure_source = True, "job" if background else "chat"     # training data for train_round.py
+        return agent
 
     def use_model(self, name):
         (self.llm.local.client if isinstance(self.llm, RoutedLLM) else self.llm).model = name
@@ -650,6 +652,9 @@ class Jarvis:
                 c.print(f"[red]no skill called[/red] {rest or '(none given)'}. /skills lists them.")
         elif cmd in ("/good", "/bad"):
             task = None
+            if cmd == "/bad" and self.last_turn:           # your "that was wrong" is the surest failure there is
+                from . import failures
+                failures.record(self.last_turn[0], ["the user said /bad" + (f": {rest}" if rest else "")], "", self.agent.messages[-30:])
             if self.remembered:
                 task = experience.mark_last(cmd == "/good")
             elif cmd == "/good" and self.last_turn and experience.record(*self.last_turn, good=True):

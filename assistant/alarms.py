@@ -54,6 +54,7 @@ _M = "|".join(sorted(MINUTES, key=len, reverse=True)).replace(" ", r"[\s-]")
 
 def spoken_clock(text):
     """Whisper writes times as words: "three-thirty", "half past seven", "quarter to six", "five pm" -> digits."""
+    text = re.sub(r"\bnoon\b", "12 pm", re.sub(r"\bmidnight\b", "12 am", text, flags=re.I), flags=re.I)
     t = re.sub(r"\b(?:half past|half)\s+(\d{1,2}|" + _H + r")\b", lambda m: f"{HOURS.get(m.group(1).lower(), m.group(1))}:30", text, flags=re.I)
     t = re.sub(r"\bquarter past\s+(\d{1,2}|" + _H + r")\b", lambda m: f"{HOURS.get(m.group(1).lower(), m.group(1))}:15", t, flags=re.I)
     t = re.sub(r"\bquarter to\s+(\d{1,2}|" + _H + r")\b",

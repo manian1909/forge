@@ -162,11 +162,18 @@ def main():
     p.add_argument("--fake-shell", action="store_true", help="answer run_shell with a stand-in (Linux has no PowerShell)")
     p.add_argument("--out", default=str(OUT / "jarvis.jsonl"))
     p.add_argument("--hours", type=float, default=0, help="stop starting new cases after this long")
+    p.add_argument("--failures", help="jarvis's diary of mistakes (failures.jsonl): each request becomes a case too")
     a = p.parse_args()
     out = Path(a.out)
     rej = out.with_name(out.stem + "_rejected.jsonl")
     out.parent.mkdir(parents=True, exist_ok=True)
     cases = build_train_cases()
+    if a.failures and Path(a.failures).exists():
+        from bench.stress import build_cases
+        from failure_cases import cases_from, load
+        mine = cases_from(load(a.failures), [c["prompt"] for c in build_cases()])
+        print(f"{len(mine)} cases from {a.failures}", flush=True)
+        cases = mine + cases                     # the owner's own mistakes first: a short session still covers them
     if a.only:
         cases = [c for c in cases if c["cat"] in a.only.split(",")]
     done = done_ids(out, rej)

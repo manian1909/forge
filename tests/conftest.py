@@ -29,3 +29,9 @@ def _own_routines(tmp_path, monkeypatch):
     from assistant import pc, routines
     monkeypatch.setattr(routines, "_file", lambda: tmp_path / "routines.json")
     monkeypatch.setattr(pc, "_index_file", lambda: tmp_path / "file_index.json")
+
+
+@pytest.fixture(autouse=True)
+def _own_failures(tmp_path, monkeypatch):
+    from assistant import failures
+    monkeypatch.setattr(failures, "path", lambda: tmp_path / "failures.jsonl")

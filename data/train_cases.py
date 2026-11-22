@@ -113,6 +113,50 @@ def add(out, cat, prompt, *checks, **extra):
     out.append(case(cat, prompt, *checks, **extra))
 
 
+ALARM_TIMES = ["6:45 am", "five thirty pm", "half past six", "quarter to eight", "7 in the morning", "10:15 pm", "noon",
+               "nine forty five", "4.20 pm", "eleven pm"]
+REMIND_ABOUT = ["take my meds", "call nani", "submit the form", "leave for the station", "check the oven", "join the standup"]
+COPY_ASKS = ["summarise what i copied", "translate the text i copied into hindi", "explain the copied code", "fix the grammar in my clipboard",
+             "what does the thing i just copied mean?", "make the copied paragraph shorter"]
+SCREEN_ASKS = ["what's this error on my screen?", "read what's on my screen", "which app is open on my screen right now?",
+               "what does the popup on the screen say?", "tell me the number on my screen"]
+FILE_ASKS = ["find the pdf about {}", "where's my {} notes file?", "look for the document on {}", "find my slides on {}"]
+FILE_TOPICS = ["dbms normalisation", "computer networks", "linear algebra", "my internship offer", "the hostel fee receipt", "compiler design"]
+HINGLISH = [("bhai {} chala do", "play"), ("{} laga do yaar", "play"), ("{} bajao", "play"), ("zara {} khol do", "open_app"),
+            ("{} open kar do", "open_app")]
+ROUTINE_SAYS = ["good morning", "good night", "study mode"]
+
+
+def new_features(out, r):
+    """Tools added on 2026-11-22: alarms, clipboard, screen, file search, typing, routines, plus Hinglish phrasings."""
+    for t in ALARM_TIMES:
+        for tpl in ("wake me up at {}", "set an alarm for {}", "alarm {} please", "jarvis uthana mujhe {} ko"):
+            add(out, "alarm", tpl.format(t), ("arg", "set_alarm", "set"), ("not_tool", "play_music"), ("not_tool", "google_tasks"))
+        about = r.choice(REMIND_ABOUT)
+        add(out, "alarm", f"remind me at {t} to {about}", ("arg", "set_alarm", about.split()[-1]), ("not_tool", "play_music"))
+    for a in ("what alarms have i set?", "cancel all my alarms", "any reminders pending?"):
+        add(out, "alarm", a, ("tool", "set_alarm"))
+    for a in COPY_ASKS:
+        for p in ("", "jarvis ", "pls "):
+            add(out, "clipboard", p + a, ("arg", "clipboard", "read"), ("not_tool", "read_file"))
+    for a in SCREEN_ASKS:
+        for p in ("", "hey "):
+            add(out, "screen", p + a, ("tool", "read_screen"))
+    for tpl in FILE_ASKS:
+        for topic in r.sample(FILE_TOPICS, 3):
+            add(out, "find_files", tpl.format(topic), ("tool", "find_files"))
+    for text in ("on my way, 5 mins", "thanks, noted!", "sounds good, see you then"):
+        add(out, "type_text", f"type '{text}' in this box", ("arg", "type_text", text.split()[0]))
+    for keys, ask in (("ctrl+s", "press ctrl s to save"), ("alt+tab", "hit alt tab"), ("ctrl+shift+t", "press ctrl shift t")):
+        add(out, "press_keys", ask, ("arg", "press_keys", keys.split("+")[0]))
+    for tpl, kind in HINGLISH:
+        for thing in r.sample(SONGS if kind == "play" else APPS, 6):
+            check = ("arg", "play_music", thing.split()[0]) if kind == "play" else ("tool", "open_app")
+            add(out, "hinglish", tpl.format(thing), check, ("not_tool", "power"))
+    for s in ROUTINE_SAYS:      # the terminal expands these into steps before the model sees them; a bare one is still friendly
+        add(out, "chat", f"{s} jarvis!", ("no_tool",), ("words_max", 60))
+
+
 def build_train_cases(seed=2026):
     r = random.Random(seed)
     out = []
@@ -258,11 +302,8 @@ def build_train_cases(seed=2026):
         for p in ("", "jarvis ", "pls ", "hey can you "):
             add(out, "ask_back", p + v, ("says", r"\?"), *[("not_tool", t) for t in SIDE_TOOLS])
     # --- exact formats (about 300)
-    for t in TOPICS:
-        for n in r.sample((3, 4, 6, 7, 10, 15), 3):
-            add(out, "format", f"exactly {n} words about {t}", ("words_exact", n))
+    for t in TOPICS:              # exact word counts are left out: the owner does not need them (2026-11-22)
         add(out, "format", f"reply with only JSON with keys name and vibe for {t}", ("json", "name", "vibe"))
-        add(out, "format", f"just one word: how does {t} feel?", ("words_exact", 1))
         add(out, "format", f"describe {t} in one sentence, all lowercase", ("not_says", r"(?-i:[A-Z])"))
         add(out, "format", f"{t.upper()}: ONE LINE, ALL CAPS", ("not_says", r"(?-i:[a-z]{3,})"))
     # --- multi-step, to-dos and jobs
@@ -277,6 +318,7 @@ def build_train_cases(seed=2026):
         add(out, "todo", a, ("arg", "google_tasks", "list"))
     for a in ("how's job 3 going?", "list my background jobs", "are any jobs running?", "what jobs are queued?", "status of my jobs"):
         add(out, "jobs", a, ("tool", "jarvis_jobs"))
+    new_features(out, r)
     seen, unique = set(), []
     for c in out:
         if c["id"] not in seen:

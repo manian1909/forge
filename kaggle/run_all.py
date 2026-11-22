@@ -143,6 +143,7 @@ def main():
     p.add_argument("--teacher", default=TEACHER)
     p.add_argument("--workers", type=int, default=16)
     p.add_argument("--trial-only", action="store_true", help="with --generate: stop after the 20-case trial")
+    p.add_argument("--guard", action="store_true", help="training: held-out loss checks, keep the best adapter, stop on overfitting")
     a = p.parse_args()
 
     WORK.mkdir(parents=True, exist_ok=True)
@@ -190,6 +191,8 @@ def main():
                "--max-hours", hours, "--max-steps", a.max_steps]
         if a.batch:
             cmd += ["--batch", a.batch]
+        if a.guard:
+            cmd += ["--guard"]
         ckpt = find_resume_checkpoint(a.preset) if a.resume == "auto" else None
         if ckpt:
             log(f"resuming from {ckpt}")

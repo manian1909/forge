@@ -10,6 +10,7 @@ training/export.py afterwards to produce the GGUF file used locally.
 
 import argparse
 import json
+import shutil
 import math
 import os
 import random
@@ -65,6 +66,12 @@ def parse_args():
     p.add_argument("--eval", action="store_true",
                    help="evaluate on the val split during training (needs extra GPU memory)")
     p.add_argument("--seed", type=int, default=3407)
+    p.add_argument("--guard", action="store_true",
+                   help="against overfitting: LoRA dropout 0.05, weight decay 0.01, held-out loss every --guard-every steps, "
+                        "keep the best adapter, stop after --patience checks without improvement")
+    p.add_argument("--guard-every", type=int, default=50)
+    p.add_argument("--patience", type=int, default=2)
+    p.add_argument("--guard-rows", type=int, default=150, help="held-out rows used by --guard (truncated to 1024 tokens)")
     return p.parse_args()
 
 
@@ -80,7 +87,7 @@ def load_model(cfg, max_len, use_unsloth):
             model_name=cfg["model"], max_seq_length=max_len, load_in_4bit=True, dtype=None,
         )
         model = FastLanguageModel.get_peft_model(
-            model, r=cfg["rank"], lora_alpha=cfg["rank"], lora_dropout=0.0, bias="none",
+            model, r=cfg["rank"], lora_alpha=cfg["rank"], lora_dropout=cfg.get("dropout", 0.0), bias="none",
             target_modules=TARGET_MODULES, use_gradient_checkpointing="unsloth", random_state=3407,
         )
         return model, tokenizer
@@ -98,7 +105,7 @@ def load_model(cfg, max_len, use_unsloth):
                                                  device_map="auto", dtype=torch.float16)
     model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
     model = get_peft_model(model, LoraConfig(
-        r=cfg["rank"], lora_alpha=cfg["rank"], lora_dropout=0.0, bias="none",
+        r=cfg["rank"], lora_alpha=cfg["rank"], lora_dropout=cfg.get("dropout", 0.0), bias="none",
         target_modules=TARGET_MODULES, task_type="CAUSAL_LM",
     ))
     return model, tokenizer
@@ -140,6 +147,53 @@ def build_split(tokenizer, path, max_len, seed):
     return examples
 
 
+def make_guard(args, model, tokenizer, out, stopped, base):
+    """Held-out loss during training: save the best adapter, stop when it has not improved for ``patience`` checks.
+    The loss is computed here (no_grad, rows cut to 1024 tokens) because Trainer's own eval keeps full-vocab logits."""
+    if not args.guard or not Path(args.val).exists():
+        return None
+    import torch
+    rows = build_split(tokenizer, args.val, 1024, args.seed)[:args.guard_rows]
+    if not rows:
+        return None
+
+    class Guard(base):
+        best, best_step, bad, history = float("inf"), 0, 0, []
+
+        def held_out_loss(self):
+            model.eval()
+            total = n = 0
+            with torch.no_grad():
+                for ex in rows:
+                    ids = torch.tensor([ex["input_ids"]], device=model.device)
+                    labels = torch.tensor([ex["labels"]], device=model.device)
+                    k = int((labels[:, 1:] != -100).sum())
+                    if k:
+                        total += float(model(input_ids=ids, labels=labels).loss) * k
+                        n += k
+            model.train()
+            return total / max(n, 1)
+
+        def on_step_end(self, targs, state, control, **kw):
+            if state.global_step % args.guard_every:
+                return control
+            loss = self.held_out_loss()
+            train = next((h["loss"] for h in reversed(state.log_history) if "loss" in h), None)
+            self.history.append({"step": state.global_step, "held_out": round(loss, 4), "train": train})
+            print(f"[guard] step {state.global_step}: held-out loss {loss:.4f} (train {train})", flush=True)
+            if loss < self.best - 1e-3:
+                self.best, self.best_step, self.bad = loss, state.global_step, 0
+                model.save_pretrained(str(out / "best"))
+            else:
+                self.bad += 1
+                if self.bad >= args.patience:
+                    print(f"[guard] held-out loss has not improved for {self.bad} checks: stopping (overfitting)", flush=True)
+                    control.should_training_stop = True
+                    stopped["guard"] = True
+            return control
+    return Guard()
+
+
 def main():
     args = parse_args()
     cfg = dict(PRESETS[args.preset])
@@ -148,6 +202,8 @@ def main():
         assert total % args.batch == 0, f"--batch must divide the effective batch {total}"
         cfg.update(batch=args.batch, accum=total // args.batch)
     max_len = args.max_len or cfg["max_len"]
+    if args.guard:
+        cfg["dropout"] = 0.05
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -196,7 +252,7 @@ def main():
         learning_rate=args.lr,
         lr_scheduler_type="cosine",
         warmup=0.03,
-        weight_decay=0.0,
+        weight_decay=0.01 if args.guard else 0.0,
         optim="adamw_8bit",
         bf16=bf16,
         fp16=not bf16,
@@ -218,12 +274,18 @@ def main():
         train_dataset=train,
         eval_dataset=val,
         data_collator=DataCollatorForSeq2Seq(tokenizer, padding=True, label_pad_token_id=-100),
-        callbacks=[TimeLimit()],
+        callbacks=[TimeLimit()] + ([guard] if (guard := make_guard(args, model, tokenizer, out, stopped, TrainerCallback)) else []),
     )
     trainer.train(resume_from_checkpoint=args.resume_from)
 
     lora_dir = out / "lora"
-    model.save_pretrained(str(lora_dir))
+    best = out / "best"
+    if guard and (best / "adapter_config.json").exists():       # the weights from the lowest held-out loss, not the last step
+        shutil.rmtree(lora_dir, ignore_errors=True)
+        shutil.copytree(best, lora_dir)
+        print(f"using the best adapter (held-out loss {guard.best:.4f} at step {guard.best_step})")
+    else:
+        model.save_pretrained(str(lora_dir))
     tokenizer.save_pretrained(str(lora_dir))
     with open(lora_dir / "forge_preset.json", "w") as f:
         json.dump({"preset": args.preset, **cfg, "max_len": max_len}, f, indent=2)
@@ -231,8 +293,9 @@ def main():
     with open(out / "train_log.json", "w") as f:
         json.dump(hist, f, indent=1)
     with open(out / "status.json", "w") as f:
-        json.dump({"completed": not stopped["early"], "steps": trainer.state.global_step,
-                   "hours": (time.time() - start) / 3600}, f)
+        json.dump({"completed": not stopped["early"] or stopped.get("guard", False), "steps": trainer.state.global_step,
+                   "hours": (time.time() - start) / 3600, "guard": guard.history if guard else None,
+                   "best_step": guard.best_step if guard else None}, f)
     print(f"done in {(time.time() - start) / 3600:.2f}h; adapter saved to {lora_dir}")
 
 

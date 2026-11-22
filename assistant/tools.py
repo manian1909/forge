@@ -1030,7 +1030,8 @@ GATED_TOOLS = {
     "google_tasks": re.compile(r"\b(tasks?|to-?dos?|remind(?:er)?s?|reminder list)\b", re.I),
     "jarvis_jobs": re.compile(r"\b(jobs?|background|queued?|running|status of)\b", re.I),
     "read_pdf": re.compile(r"\bpdf\b|\.pdf\b", re.I),
-    "set_alarm": re.compile(r"\b(alarms?|wake me|wake up|remind(?:er)?s?|(?:at|by|for) \d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m|p\.?m))\b", re.I),
+    "set_alarm": re.compile(r"\b(alarms?|wake me|wake up|remind(?:er)?s?|uthana|utha dena|jaga dena|"
+                            r"(?:at|by|for) \d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m|p\.?m))\b", re.I),
     "clipboard": re.compile(r"\b(copied|clipboard|paste|copy (?:it|this|that))\b", re.I),
     "read_screen": re.compile(r"\b(screen|on my display|what am i looking at|this error|this window)\b", re.I),
     "type_text": re.compile(r"\b(type|fill|reply (?:to|in) this|write (?:it|this) (?:in|into))\b", re.I),

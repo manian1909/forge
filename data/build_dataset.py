@@ -282,13 +282,32 @@ def main():
 
     rng = random.Random(a.seed)
     rng.shuffle(rows)
-    n_val = max(1, int(len(rows) * a.val_frac))
+    # Split by group, not by row: a repeated row, or the rows made from one case, all go to the same side. A held-out
+    # row with a twin in training makes the held-out loss look fine while the model memorises (training --guard).
+    groups = {}
+    for r in rows:
+        groups.setdefault(group_key(r), []).append(r)
+    keys = list(groups)
+    rng.shuffle(keys)
+    val, train, want = [], [], max(1, int(len(rows) * a.val_frac))
+    for k in keys:
+        (val if len(val) < want else train).extend(groups[k][:1] if len(val) < want else groups[k])   # one copy in val
     OUT.mkdir(exist_ok=True)
-    for name, part in (("val", rows[:n_val]), ("train", rows[n_val:])):
+    for name, part in (("val", val), ("train", train)):
         with open(OUT / f"{name}.jsonl", "w", encoding="utf-8") as f:
             for r in part:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(f"wrote {len(rows) - n_val} train / {n_val} val rows to {OUT}")
+    print(f"wrote {len(train)} train / {len(val)} val rows to {OUT} (split by {len(keys)} groups, no shared group)")
+
+
+def group_key(row):
+    """Rows that must not be split between train and val: one generate_jarvis case, or one identical request."""
+    rid = str(row.get("id", ""))
+    if "#" in rid:
+        return "case:" + rid.split("#")[0]
+    msgs = row.get("prompt_messages") or row.get("messages") or row.get("conversations") or []
+    first = next((m.get("content") or m.get("value") or "" for m in msgs if m.get("role", m.get("from")) in ("user", "human")), "")
+    return "text:" + (first or json.dumps(row, sort_keys=True, ensure_ascii=False))[:300].strip().lower()
 
 
 if __name__ == "__main__":

@@ -239,6 +239,7 @@ class Agent:
         self.gate_tools = True          # offer only the tools this request needs (tools.tools_for)
         self.voice = True               # False for a caller that needs a bare form back
         self.max_seconds = max_seconds  # hard wall-clock limit for one run() call; None means unlimited
+        self.record_failures, self.failure_source = False, "chat"    # jarvis's own agents keep a diary (failures.py)
         self.journal = None             # journal(messages) is called before every model call, so a task can be resumed
         self.reset()
 
@@ -349,7 +350,28 @@ class Agent:
         """
         self.messages.append({"role": "user", "content": f"{user_text}\n\n{hints}" if hints else user_text})
         self._trim_history()
-        return self._loop(user_text, on_token, on_tool, on_result, on_verify, on_retry)
+        return self._tracked(user_text, on_retry, lambda r: self._loop(user_text, on_token, on_tool, on_result, on_verify, r))
+
+    def _tracked(self, user_text, on_retry, go):
+        """Run the turn; with ``record_failures`` set, a turn that needed pushes or ended badly goes to failures.jsonl."""
+        pushes = []
+
+        def retry(reason):
+            pushes.append(str(reason))
+            if on_retry:
+                on_retry(reason)
+        start = len(self.messages)
+        text, stats = go(retry)
+        if self.record_failures:
+            from . import failures
+            last = next((m.get("content") or "" for m in reversed(self.messages) if m.get("role") == "tool"), "")
+            reasons = failures.why(pushes, text or "", last)
+            if reasons:
+                try:
+                    failures.record(user_text, reasons, text or "", self.messages[max(0, start - 1):], self.failure_source)
+                except OSError:
+                    pass
+        return text, stats
 
     def resume(self, user_text, messages, on_token=None, on_tool=None, on_result=None, on_verify=None, on_retry=None):
         """Carry on with a task from a saved conversation (see journal). ``user_text`` is the original request.
@@ -366,7 +388,7 @@ class Agent:
         last = self.messages[-1]
         if last["role"] == "assistant" and not last.get("tool_calls") and last.get("content"):
             return last["content"], []                     # it had already finished
-        return self._loop(user_text, on_token, on_tool, on_result, on_verify, on_retry)
+        return self._tracked(user_text, on_retry, lambda r: self._loop(user_text, on_token, on_tool, on_result, on_verify, r))
 
     def _loop(self, user_text, on_token, on_tool, on_result, on_verify, on_retry):
         all_stats = []

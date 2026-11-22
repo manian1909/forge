@@ -251,6 +251,8 @@ def judge(c, reply, calls, tb, soft=None):
             bad.append(f"did not call {rest[0]}" + (" (no tool at all)" if not names else ""))
         elif kind == "arg" and not any(n == rest[0] and rest[1].lower() in a for n, a in blob):
             bad.append(f"did not call {rest[0]}" + (" (no tool at all)" if not names else "") if rest[0] not in names else f"wrong arguments for {rest[0]}")
+        elif kind == "some_tool" and not names:
+            bad.append("no tool at all")
         elif kind == "no_tool" and names:
             bad.append(f"used a tool for plain talk ({names[0]})")
         elif kind == "not_tool" and rest[0] in names:
@@ -308,6 +310,21 @@ def quick_call(cmd):
     return "media_control", {"action": act, **({"value": cmd["value"]} if cmd.get("value") is not None else {})}
 
 
+def gate_sample(cases, n, seed=7):
+    """The same n cases every time: every category in proportion (at least 3 each), exact word counts left out
+    (the owner does not need them). cluster/gate.py compares models only on this sample."""
+    import random
+    pool = [c for c in cases if not any(k[0] == "words_exact" for k in c["checks"])]
+    by_cat = {}
+    for c in sorted(pool, key=lambda c: c["id"]):
+        by_cat.setdefault(c["cat"], []).append(c)
+    r, out = random.Random(seed), []
+    for cat, cs in sorted(by_cat.items()):
+        k = min(len(cs), max(3, round(n * len(cs) / len(pool))))
+        out += r.sample(cs, k)
+    return out
+
+
 def run_case(ui, c, no_push=False, pipeline=False):
     ws = Path(ui.workspace)
     for name, content in c.get("seed", {}).items():
@@ -319,7 +336,7 @@ def run_case(ui, c, no_push=False, pipeline=False):
         agent.nudge = agent.faithful = agent.verify_code = False
     from assistant.tools import new_write_folder
     agent.confirm = lambda n, a: new_write_folder(n, a) is None      # yes to the stand-ins, never to opening a real folder
-    stub_tools(agent.toolbox, c)
+    stub_tools(agent.toolbox, c, shell=sys.platform != "win32")      # no PowerShell on the cluster nodes
     calls, retries, soft = [], [], []
     hints, picked, stats = [], [], []
     start = time.time()
@@ -425,11 +442,15 @@ def main():
     p.add_argument("--no-push", action="store_true", help="the model alone: the agent never pushes or checks (own run folder)")
     p.add_argument("--pipeline", action="store_true", help="like the real app: quick commands first (own run folder)")
     p.add_argument("--rejudge", action="store_true", help="re-apply the checks to saved results, no model needed")
+    p.add_argument("--sample", type=int, default=0, help="a fixed, stratified sample of this many cases (the cluster gate uses 400)")
+    p.add_argument("--tag", default="", help="run folder name instead of stress-<model>")
     a = p.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     cases = build_cases()
     if a.only:
         cases = [c for c in cases if c["cat"] in a.only.split(",")]
+    if a.sample:
+        cases = gate_sample(cases, a.sample)
     if a.count:
         for cat in sorted({c["cat"] for c in cases}):
             print(f"{cat:<16}{sum(c['cat'] == cat for c in cases):>6}")
@@ -437,7 +458,7 @@ def main():
         return
     from assistant import tui
     model = a.model or tui.load_config().get("model", "forge-open")
-    out_dir = REPO / "bench_runs" / (f"stress-{re.sub(r'[^\w.-]+', '-', model)}"
+    out_dir = REPO / "bench_runs" / (a.tag or f"stress-{re.sub(r'[^\w.-]+', '-', model)}"
                                      + ("-nopush" if a.no_push else "") + ("-pipeline" if a.pipeline else ""))
     ws = tui.default_folder() / "stress-ws"          # inside the jarvis folder, so the write jail already covers it
     if a.fresh:
