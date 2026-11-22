@@ -134,9 +134,10 @@ def test_just_jarvis_then_the_command_after_the_beep(tmp_path, monkeypatch):
 
 
 @needs_models
-def test_a_second_command_right_after_the_first_needs_no_jarvis(tmp_path, monkeypatch):
+def test_a_command_right_after_another_still_needs_jarvis(tmp_path, monkeypatch):
+    # a song or video started by the first command must not be able to run the next one
     ran, _ = hear(tmp_path, monkeypatch, [("say", "Jarvis volume up"), ("pause", 3.0), ("say", "previous song")])
-    assert ran == ["volume_up", "prev"]
+    assert ran == ["volume_up"]
 
 
 @needs_models

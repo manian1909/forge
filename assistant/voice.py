@@ -637,7 +637,7 @@ class Voice:
         if addressed and not rest:
             return self.prompt_mode()
         fast_heard = judge(segs)
-        if fast_heard.ok and commands.parse(rest) is not None:
+        if fast_heard.ok and (addressed or self.follow_any) and commands.parse(rest) is not None:   # a song or video right after "play" must not run commands
             return self.dispatch(rest, fast_heard)               # a known command, heard well: no need for the slower model
         if not addressed and not self.follow_any:
             self.chatter(f"(ignored, no Jarvis: {fast_text!r})")      # chatter in the room right after a command
