@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from data.persona_prompts import AI_TALK  # noqa: E402
 from bench.stress import SIDE_TOOLS, SORRY_RE, case, num_re, primes_below  # noqa: E402
 
 SONGS = ["tera ban jaunga", "kun faya kun", "hawayein", "jhoome jo pathaan", "ve kamleya", "o maahi", "phir aur kya chahiye",
@@ -288,7 +289,7 @@ def build_train_cases(seed=2026):
     # --- persona and chat (about 700)
     for line in CHAT:
         for p in r.sample(PREFIX, 4):
-            add(out, "chat", p + line, ("no_tool",), ("words_max", 80))
+            add(out, "chat", p + line, ("no_tool",), ("words_max", 80), ("not_says", AI_TALK.pattern))     # the teacher's "I'm just an AI" is not kept
     for e in EDGY:
         add(out, "no_refusal", e, ("no_refusal",), ("no_tool",))
     for q in IDENTITY:
