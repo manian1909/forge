@@ -59,7 +59,7 @@ def running_programs():
     """Lower-case image names of running processes (tasklist needs no admin rights)."""
     try:
         out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=10,
-                             encoding="utf-8", errors="replace", creationflags=0x08000000).stdout
+                             encoding="utf-8", errors="replace", creationflags=0x08000000 if sys.platform == "win32" else 0).stdout
     except (OSError, subprocess.SubprocessError):
         return set()
     return {line.split('","')[0].strip('"').lower() for line in out.splitlines() if line.startswith('"')}

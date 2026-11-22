@@ -88,7 +88,7 @@ def reuse_tab(url, service):
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20,
-                             env={**os.environ, "JARVIS_URL": url, "JARVIS_SERVICE": service}, creationflags=0x08000000).stdout
+                             env={**os.environ, "JARVIS_URL": url, "JARVIS_SERVICE": service}, creationflags=0x08000000 if sys.platform == "win32" else 0).stdout
     except (OSError, subprocess.TimeoutExpired):
         return False
     return out.strip().startswith("REUSED")
@@ -158,7 +158,7 @@ def start_apps(max_age=600):
             out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
                                   "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ForEach-Object { $_.Name + \"`t\" + $_.AppID }"],
                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-                                 creationflags=0x08000000).stdout
+                                 creationflags=0x08000000 if sys.platform == "win32" else 0).stdout
         except (OSError, subprocess.TimeoutExpired):
             out = ""
         apps = dict(line.split("\t", 1) for line in out.splitlines() if "\t" in line)

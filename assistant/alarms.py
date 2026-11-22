@@ -159,7 +159,7 @@ def say_time(t):
 
 def _ps(script):
     return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=0x08000000)
+                          text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=0x08000000 if sys.platform == "win32" else 0)
 
 
 def schedule(when, message="", kind="alarm"):
