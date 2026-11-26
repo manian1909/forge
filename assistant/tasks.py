@@ -159,6 +159,8 @@ def next_task():
     rows = all_tasks()
     for regular in (False, True):       # a repeating job never ends, so it only gets the worker when nothing else waits
         pool = [t for t in rows if bool(t.get("regular")) == regular and not (regular and chat_busy())]
+        if regular:                     # repeating jobs take turns: the one that waited longest goes next
+            pool.sort(key=lambda t: t.get("turn_at", 0))
         found = next((t for t in pool if t["status"] == "running"), None) or next((t for t in pool if t["status"] == "queued"), None)
         if found:
             return found
@@ -762,7 +764,8 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         urgent()
 
     def rest_interrupted():
-        return (load(task["id"]) or {}).get("status") == "cancelled" or request_waiting()
+        return ((load(task["id"]) or {}).get("status") == "cancelled" or request_waiting()
+                or any(t["status"] == "queued" and t.get("regular") and t["id"] != task["id"] for t in all_tasks()))
 
     while True:
         agent = make_agent()
@@ -875,7 +878,7 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
                     if (load(task["id"]) or {}).get("status") == "cancelled":
                         say(f"[{task['id']}] cancelled")
                         return load(task["id"])
-                    task["status"] = "queued"       # a request is waiting: step aside, come back afterwards
+                    task["status"], task["turn_at"] = "queued", time.time()   # a request or another job waits: step aside
                     save(task)
                     return task
                 save(task)
