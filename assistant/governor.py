@@ -214,7 +214,7 @@ class Governor:
         game = self._gamer()
         if game:
             return f"{game[0]} is using the GPU ({game[1]:.0f}%)"
-        if full:
+        if full and str(full).lower() not in BROWSERS:     # a full-screen video or page: only the RAM check below applies
             return "a full-screen app is open" + (f" ({full})" if isinstance(full, str) and full != "?" else "")
         if free is not None and free < (need_mb or self.pause_mb):
             return f"only {free / 1024:.1f} GB of RAM free"
