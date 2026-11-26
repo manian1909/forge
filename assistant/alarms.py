@@ -27,6 +27,7 @@ CANCEL_RE = re.compile(r"\b(cancel|delete|remove|clear|turn off|stop)\b.*\b(alar
 CLOCK_RE = re.compile(r"\b(?:at|for|by)?\s*(\d{1,2})(?:[:.](\d{2})|\s+(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?(?=\W|$)", re.I)
 IN_RE = re.compile(r"\bin\s+(\d+|" + "|".join(sorted(NUM_WORDS, key=len, reverse=True)) + r")\s*(minutes?|mins?|hours?|hrs?)\b", re.I)
 RING_S = 600
+NAG_S = 300           # an alarm nobody stopped after this long calls the phone again and writes on WhatsApp
 
 
 def _file():
@@ -264,7 +265,13 @@ def fire(aid):
         before = None
 
     def watch_stop():                           # "jarvis stop" from the voice service, or the phone
+        nag_at = time.time() + NAG_S
         while not done.is_set():
+            if a["kind"] == "alarm" and time.time() > nag_at:      # still ringing: not awake yet
+                nag_at = float("inf")
+                from . import phonecall, wa_inbox
+                phonecall.call_me(line + " You did not stop the alarm. Get up!")
+                wa_inbox.queue_message(f"⏰ {line} The alarm has rung for {NAG_S // 60} minutes. Reply 'jarvis stop' to silence it.")
             if stop_file.exists():
                 done.set()
                 ctypes.windll.user32.PostMessageW(ctypes.windll.user32.FindWindowW(None, "Jarvis " + a["kind"]), 0x0010, 0, 0)
