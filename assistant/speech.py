@@ -104,6 +104,9 @@ class Mp3Player:
         return True
 
 
+VOLUME = "+50%"       # owner asked for a louder voice; edge-tts boosts the file itself (MCI cannot go above 100%)
+
+
 class EdgeEngine:
     name = "edge"
 
@@ -129,7 +132,7 @@ class EdgeEngine:
 
         self.counter += 1
         path = self.dir / f"{self.counter}.mp3"
-        asyncio.run(edge_tts.Communicate(text, self.voice, rate=self.rate).save(str(path)))
+        asyncio.run(edge_tts.Communicate(text, self.voice, rate=self.rate, volume=VOLUME).save(str(path)))
         return path
 
     def play(self, path):
