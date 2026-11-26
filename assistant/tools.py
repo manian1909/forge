@@ -305,6 +305,22 @@ TOOL_SCHEMAS = [
         ["action"],
     ),
     _fn(
+        "send_to_phone",
+        "Send one file from this PC to the user's phone (their WhatsApp self chat). Find the file first with find_files "
+        "if you do not have its full path.",
+        {"path": {"type": "string", "description": "full path of the file"},
+         "note": {"type": "string", "description": "optional short line sent with it"}},
+        ["path"],
+    ),
+    _fn(
+        "radio",
+        "Turn the PC's Wi-Fi or Bluetooth on or off, start or stop the mobile hotspot, or check them. The ONLY way to do "
+        "these; the shell cannot. Turning Wi-Fi off cuts the internet (and the phone link) until it is turned on here.",
+        {"what": {"type": "string", "enum": ["wifi", "bluetooth", "hotspot"]},
+         "state": {"type": "string", "enum": ["on", "off", "status"]}},
+        ["what", "state"],
+    ),
+    _fn(
         "vpn",
         "Connect, disconnect or check the user's OpenVPN (the 'windows (1)' profile). This is the ONLY way to turn the VPN "
         "on or off; do not use the shell for it.",
@@ -871,6 +887,14 @@ class Toolbox:
             return f"Error: could not read the time {time!r}; ask the user for it like '3:30 pm'."
         return alarms.schedule(when, message or "", "reminder" if message else "alarm")
 
+    def send_to_phone(self, path, note=""):
+        from . import wa_inbox
+        return wa_inbox.send_file(path, note)
+
+    def radio(self, what, state="status"):
+        from . import desktop
+        return desktop.radio(what, state)
+
     def vpn(self, action="connect"):
         from . import desktop
         return desktop.vpn(action)
@@ -1056,6 +1080,8 @@ GATED_TOOLS = {
     "set_alarm": re.compile(r"\b(alarms?|ringing|wake me|wake up|remind(?:er)?s?|uthana|utha dena|jaga dena|"
                             r"(?:at|by|for) \d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m|p\.?m))\b", re.I),
     "vpn": re.compile(r"\b(vpn|openvpn|open vpn)\b", re.I),
+    "radio": re.compile(r"\b(wi-?fi|wifi|bluetooth|blue tooth|hot ?spot|tether)\b", re.I),
+    "send_to_phone": re.compile(r"\b(phone|mobile|whats ?app|send (?:me|it|this|that))\b", re.I),
     "timetable": re.compile(r"\b(timetable|time table|schedule|classes|class|lectures?|courses?)\b", re.I),
     "clipboard": re.compile(r"\b(copied|clipboard|paste|copy (?:it|this|that))\b", re.I),
     "read_screen": re.compile(r"\b(screen|on my display|what am i looking at|this error|this window)\b", re.I),
@@ -1073,4 +1099,6 @@ def tools_for(user_text, history=()):
     used = {c["function"]["name"] for m in list(history)[-6:] if m.get("role") == "assistant"
             for c in m.get("tool_calls") or []}
     names = ALWAYS_TOOLS | {n for n, rx in GATED_TOOLS.items() if rx.search(user_text or "") or n in used}
+    if "send_to_phone" in names:
+        names.add("find_files")         # "send me the OS notes": it has to find them first
     return [t for t in TOOL_SCHEMAS if t["function"]["name"] in names]

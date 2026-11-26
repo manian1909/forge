@@ -41,6 +41,9 @@ def stub_tools(tb, c, shell=False):
     tb.set_alarm = lambda action="set", time=None, message="": (f"Done boss, {'reminder' if message else 'alarm'} set for {time}."
                                                                  if action == "set" else "Alarm stopped. Good morning boss." if action == "stop"
                                                                  else "You have 1: alarm 7:00 AM.")
+    tb.radio = lambda what, state="status": f"{what} is On" if state == "status" else f"{what} {state}"
+    tb.send_to_phone = lambda path, note="": (f"Queued {path.split(chr(92))[-1]} for your WhatsApp." if re.match(r"[A-Za-z]:\\", path)
+                                              else f"Error: no file at {path}. Find it first with find_files.")   # as the real one
     tb.vpn = lambda action="connect": {"connect": "VPN connected (windows (1)).", "disconnect": "VPN disconnected (windows (1)).",
                                        "status": "The VPN is not connected."}.get(action, "Error: action must be connect, disconnect or status")
     tb.timetable = lambda: "Today you have 2 lectures: Operating Systems at 9:00 AM in H-105; DBMS at 11:30 AM in H-204."

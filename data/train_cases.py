@@ -180,6 +180,18 @@ def vpn_features(out):
         add(out, "timetable", a, ("tool", "timetable"), ("not_tool", "google_tasks"), ("not_tool", "web_search"))
     for a in ALARM_STOP:
         add(out, "alarm", a, ("arg", "set_alarm", "stop"), ("not_tool", "media_control"), ("not_tool", "power"))
+    for a, what, state in RADIO_ASKS:
+        add(out, "radio", a, ("arg", "radio", what), ("arg", "radio", state), ("not_tool", "run_shell"), ("not_tool", "power"))
+    for a in PHONE_FILE_ASKS:
+        add(out, "send_to_phone", a, ("tool", "find_files"), ("tool", "send_to_phone"), ("not_tool", "whatsapp"))
+
+
+RADIO_ASKS = [("switch on the hotspot so my phone gets net", "hotspot", "on"), ("turn the hotspot off", "hotspot", "off"),
+              ("my earbuds need bluetooth, turn it on", "bluetooth", "on"), ("kill bluetooth, battery is low", "bluetooth", "off"),
+              ("turn wifi back on", "wifi", "on"), ("is the hotspot running?", "hotspot", "status"),
+              ("bhai hotspot chalu kar", "hotspot", "on")]
+PHONE_FILE_ASKS = ["send me the dbms notes on my phone", "put my resume on my phone", "send the OS assignment pdf to my whatsapp",
+                   "i need the hostel fee receipt on my mobile", "send my linear algebra slides to my phone"]
 
 
 def build_train_cases(seed=2026):

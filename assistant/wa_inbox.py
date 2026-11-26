@@ -200,6 +200,20 @@ def candidate_paths(task):
     return out
 
 
+def send_file(path, note=""):
+    """Queue one file for the owner's self chat (the send_to_phone tool). Same limits as pick_files."""
+    p = Path(path).expanduser()
+    if not p.is_file():
+        return f"Error: no file at {path}. Find it first with find_files."
+    p = p.resolve()
+    if SECRET_RE.search(p.name) or ".ssh" in p.parts or forge_home().resolve() in p.parents:
+        return "Error: that file is private (keys or jarvis's own data); it is not sent."
+    if p.stat().st_size > MAX_FILE_MB * 2**20:
+        return f"Error: {p.name} is over {MAX_FILE_MB} MB, too big for WhatsApp."
+    queue_message(note or f"Here is {p.name}", files=[p])
+    return f"Queued {p.name} for your WhatsApp; it arrives within a minute if the worker is running."
+
+
 def pick_files(task, bases=()):
     """(files to send, how many were left out) for a request that asks for files. Never anything from the jarvis folder or
     that looks like a key; at most MAX_FILES of at most MAX_FILE_MB each."""

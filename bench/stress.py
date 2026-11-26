@@ -305,8 +305,10 @@ def quick_call(cmd):
         return act, {"name": cmd["name"]} if act == "open_app" else {"path": cmd["path"]}
     if act == "power":
         return "power", {"action": cmd["what"]}
-    if act in ("time", "battery", "screenshot", "memory"):
+    if act in ("time", "battery", "screenshot", "memory", "left_off"):
         return None
+    if act == "radio":
+        return "radio", {"what": cmd["what"], "state": cmd["state"]}
     if act == "vpn":
         return "vpn", {"action": cmd["what"]}
     if act == "schedule":
