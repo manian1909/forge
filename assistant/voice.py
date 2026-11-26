@@ -49,6 +49,7 @@ NO = re.compile(r"\b(no|nope|nah|cancel|stop|don'?t|do not|never ?mind|negative|
 # "Jarvis" as Whisper tends to write it, with the greeting people put in front
 WAKE_TOKEN = r"(?:j[ae]r+[vw][a-z]{1,3}|j[ae]r vis|garvis|charvis|darvis)"
 LEAD = r"(?:(?:hey|hi|ok|okay|yo|hello|hay)[\s,]+)?"
+WAKE_SURE_LP = -0.45               # avg log-prob (~64%) above which the fast model's "Jarvis" is trusted on its own
 WAKE_AT_START = re.compile(rf"^\W*{LEAD}{WAKE_TOKEN}\b[\s,.:;!?-]*", re.I)
 
 
@@ -637,7 +638,10 @@ class Voice:
         if addressed and not rest:
             return self.prompt_mode()
         fast_heard = judge(segs)
-        if fast_heard.ok and (addressed or self.follow_any) and commands.parse(rest) is not None:   # a song or video right after "play" must not run commands
+        # the fast model's hint starts with "Jarvis", so a word near it in noise comes out as "Jarvis": a wake from the
+        # fast model alone must be heard clearly, else the careful model has to hear "Jarvis" too (below)
+        unsure_wake = addressed and not woke and segs and segs[0].get("avg_logprob", 0) < WAKE_SURE_LP
+        if fast_heard.ok and not unsure_wake and (addressed or self.follow_any) and commands.parse(rest) is not None:   # a song or video right after "play" must not run commands
             return self.dispatch(rest, fast_heard)               # a known command, heard well: no need for the slower model
         if not addressed and not self.follow_any:
             self.chatter(f"(ignored, no Jarvis: {fast_text!r})")      # chatter in the room right after a command
@@ -647,6 +651,9 @@ class Voice:
             self.log(f"  did not catch it ({heard.reason}): {heard.text!r}")
             if addressed and heard.reason not in ("no speech", "too short"):
                 self.chime("fail")
+            return
+        if unsure_wake and not following and not is_wake(heard.text):
+            self.chatter(f"(false wake: fast {fast_text!r}, careful {heard.text!r})")
             return
         text = (strip_wake(heard.text) if is_wake(heard.text) else heard.text).strip()
         if not text:
