@@ -74,14 +74,16 @@ def _fakes(searched):
         name = "Crux Finder" if "Crux" in text else "Agent Courtroom"
         return json.dumps({"name": name, "summary": f"{name} does a thing.", "queries": [f"{name} q1", f"{name} q2"]})
 
-    def search(query):
+    def search(query, page=1):          # one page of results, like a small engine
+        if page > 1:
+            return []
         searched.append(query)
         return [f"https://x.org/{query.replace(' ', '-')}/{i}" for i in (1, 2)]
 
     def judge(text):
         return json.dumps({"relevant": text.count("/1)") == 1, "title": "Tool " + text.split("PAGE (")[1].split(")")[0][-9:],
                            "kind": "tool", "what": "It does the same thing.", "relation": "Close, but closed source."})
-    return dict(plan=plan, search=search, judge=judge, fetch=lambda url: "page text " * 80)
+    return dict(plan=plan, search=search, judge=judge, fetch=lambda url: f"{url} " + "page text " * 80)
 
 
 def test_a_round_reads_the_files_searches_judges_and_writes_the_named_file(tmp_path, monkeypatch):
@@ -107,7 +109,7 @@ def test_out_of_searches_it_asks_for_new_ones_and_a_bad_form_drops_only_that_pag
     fakes["plan"] = lambda text: json.dumps({"name": "x", "summary": "y", "queries": ["Crux Finder q1", "a new angle"]})
     fakes["judge"] = lambda text: "not json"
     assert research.run_round(task, None, lambda m: None, **fakes) == 0
-    assert searched[4:] == ["a new angle", "Crux Finder q1"] and len(task["research"]["found"]) == 4   # a topic never repeats its own search
+    assert searched[4:6] == ["a new angle", "Crux Finder q1"] and len(task["research"]["found"]) == 4   # a topic never repeats its own search
 
 
 def test_no_named_file_goes_to_the_results_folder_as_word_when_a_doc_is_asked(tmp_path, monkeypatch):
@@ -218,8 +220,80 @@ def test_a_dropped_lookup_is_tried_again_and_never_uses_up_the_search_or_the_pag
         return "page text " * 80
     fakes["fetch"] = flaky
     dead = fakes["search"]
-    fakes["search"] = lambda q: dead(q) if "Crux" in q or searched.append("failed") else 1 / 0
+    fakes["search"] = lambda q, page=1: dead(q, page) if "Crux" in q or searched.append("failed") else 1 / 0
     assert research.run_round(task, None, lambda m: None, sleep=lambda s: None, **fakes) == 1
     crux, court = task["research"]["topics"]
     assert crux["used"] == ["Crux Finder q1"] and len(task["research"]["seen"]) == 2          # the first page opened on the second try
     assert court["used"] == [] and court["queries"][0] == "Agent Courtroom q1"                # still first in line for the next round
+
+
+def test_repeats_send_the_search_one_page_deeper_then_to_a_new_angle(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    task = tasks.add("research vector databases on the web")
+    calls, log = [], []
+
+    def search(query, page=1):          # the same top links every time on page 1, new ones only deeper
+        calls.append((query, page))
+        top = [f"https://a.org/top/{i}" for i in (1, 2)] + ["https://same.org/1", "https://same.org/2", "https://same.org/3"]
+        return top if page == 1 else [f"https://b.org/{query.replace(' ', '-')}/p{page}"] if page <= 3 else []
+
+    fetch = lambda url: ("mirror " * 80) if "mirror" in url else f"{url} " + "words " * 80
+    fakes = dict(plan=lambda text: json.dumps({"name": "VDB", "summary": "s", "queries": ["vector db one", "vector db two"]}),
+                 search=search, fetch=fetch, papers=False,
+                 judge=lambda text: json.dumps({"relevant": True, "title": "t", "kind": "tool", "what": "w", "relation": "r"}))
+    research.run_round(task, tmp_path, log.append, **fakes)
+    assert calls == [("vector db one", 1)]
+    seen = task["research"]["seen"]
+    assert len(seen) == 3 and sum("same.org" in u for u in seen) <= research.PER_SITE      # one site cannot fill a round
+    research.run_round(task, tmp_path, log.append, **fakes)          # 2 unread left on page 1: it stays there
+    research.run_round(task, tmp_path, log.append, **fakes)          # page 1 all read: page 2 at once, no round lost
+    assert calls[-2:] == [("vector db one", 1), ("vector db one", 2)] and seen[-1].endswith("/p2")
+    for _ in range(3):
+        research.run_round(task, tmp_path, log.append, **fakes)
+    assert ("vector db two", 1) in calls and task["research"]["dry"] == 0      # page 4 was empty: on to the next search
+
+
+def test_a_copy_at_another_address_is_not_judged_twice_and_runs_dry_say_so(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    task, judged, log = tasks.add("research vector databases on the web"), [], []
+    fakes = dict(plan=lambda text: json.dumps({"name": "VDB", "summary": "s", "queries": ["vector db one"]}),
+                 search=lambda q, page=1: ["https://m1.org/x", "https://m2.org/x"] if page == 1 else [],
+                 fetch=lambda url: "the same article " * 80, papers=False,
+                 judge=lambda text: judged.append(1) or json.dumps({"relevant": False}))
+    for _ in range(research.DRY_ROUNDS + 1):
+        research.run_round(task, tmp_path, log.append, **fakes)
+    assert len(judged) == 1 and any("copy of a page already read" in m for m in log)
+    assert task["research"]["dry"] >= research.DRY_ROUNDS and any("nothing new for" in m for m in log)
+
+
+def test_papers_are_asked_for_when_the_request_says_papers_and_keep_real_titles(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    task = tasks.add("find research papers on llm debate for dispute resolution")
+    paper = {"key": "paper:debate", "url": "https://arxiv.org/abs/1", "title": "Debate Helps", "who": "A. B", "year": 2024,
+             "text": "Debate Helps\nA. B (2024)\n\n" + "abstract words " * 20}
+    pages = {"n": 0}
+    real = research.paper_search
+    monkeypatch.setattr(research, "paper_search", lambda q, page=1: [paper] if page == 1 else [])
+    research.run_round(task, tmp_path, lambda m: None, search=lambda q, page=1: [],
+                       fetch=lambda u: pages.__setitem__("n", 1), plan=lambda t: json.dumps({"name": "D", "summary": "s", "queries": ["llm debate disputes"]}),
+                       judge=lambda t: json.dumps({"relevant": True, "title": "guess", "kind": "x", "what": "w", "relation": "r"}))
+    f = task["research"]["found"]
+    assert len(f) == 1 and f[0]["kind"] == "paper" and f[0]["title"] == "Debate Helps (A. B, 2024)" and pages["n"] == 0
+    assert research.PAPERS_RE.search(task["prompt"]) and not research.PAPERS_RE.search("research vector databases")
+    assert real is not research.paper_search
+
+
+def test_links_named_in_a_kept_page_are_opened_next_round(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    task, opened = tasks.add("research vector databases on the web"), []
+
+    def fetch(url):
+        opened.append(url)
+        return f"{url} see also https://github.com/acme/vdb. " + "words " * 80
+    fakes = dict(plan=lambda text: json.dumps({"name": "VDB", "summary": "s", "queries": ["vector db one"]}),
+                 search=lambda q, page=1: ["https://blog.org/a"] if page == 1 else [], fetch=fetch, papers=False,
+                 judge=lambda text: json.dumps({"relevant": True, "title": "t", "kind": "tool", "what": "w", "relation": "r"}))
+    research.run_round(task, tmp_path, lambda m: None, **fakes)
+    assert task["research"]["follow"] == ["https://github.com/acme/vdb"]
+    research.run_round(task, tmp_path, lambda m: None, **fakes)
+    assert opened[1] == "https://github.com/acme/vdb" and task["research"]["follow"] == []
