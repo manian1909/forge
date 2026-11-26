@@ -143,6 +143,22 @@ def parse(text):
             and re.search(r"\btoday\b|^(?:my )?(?:schedule|timetable)$|\b(?:what|which|any|tell|read)\b", t) \
             and len(t.split()) <= 9 and not re.search(r"\b(?:set|make|create|add|change|update|save|write|cancel|bunk|skip)\b", t):
         return {"action": "schedule"}
+    if re.search(r"\b(?:what can (?:i|you)|how reliable|how smart|what are you good at|can i (?:rely|trust)|what can i trust)\b", t) \
+            and len(t.split()) <= 10:
+        return {"action": "canido"}
+    if re.fullmatch(r"(?:where (?:did|was) i (?:leave off|left off|stop|stopped)|what was i (?:doing|working on)(?: last)?|"
+                    r"where i left off)(?: last time| yesterday)?", t):
+        return {"action": "left_off", "reopen": False}
+    if re.fullmatch(r"(?:reopen|re open|open again|restore) (?:my |the )?(?:work|last files?|last work|what i was doing|where i left off)", t):
+        return {"action": "left_off", "reopen": True}
+    m = re.search(r"\b(hot ?spot)\b", t) or re.search(r"\b(wi ?fi|wifi|bluetooth|blue tooth)\b", t)   # "wifi hotspot" is the hotspot
+    if m and len(t.split()) <= 8 and not re.search(r"\b(?:password|connect to|which|how|why|speed|slow)\b", t):
+        what = {"w": "wifi", "b": "bluetooth", "h": "hotspot"}[m.group(1)[0]]
+        state = ("status" if re.match(r"(?:is|are|check|what s|whats) ", t) else
+                 "off" if re.search(r"\b(?:off|disable|stop|band)\b", t) else
+                 "on" if re.search(r"\b(?:on|enable|start|chalu)\b", t) else "status" if re.search(r"\b(?:is|status)\b", t) else None)
+        if state:
+            return {"action": "radio", "what": what, "state": state}
     if re.search(r"\b(?:vpn|openvpn|open vpn)\b", t) and len(t.split()) <= 8:
         op = ("disconnect" if re.search(r"\b(?:off|disconnect|stop|close|kill|disable)\b", t)
               else "status" if re.search(r"\b(?:is|status|connected\?|check)\b", t) and not re.search(r"\b(?:on|connect|start|enable)\b", t)
@@ -253,6 +269,16 @@ def run(cmd, toolbox=None):
     if action == "schedule":
         from . import timetable
         return timetable.today_text()
+    if action == "canido":
+        from . import reliability
+        from .tui import load_config
+        return reliability.card(load_config().get("model") or "forge3")
+    if action == "left_off":
+        from . import desktop
+        return desktop.left_off(cmd["reopen"])
+    if action == "radio":
+        from . import desktop
+        return desktop.radio(cmd["what"], cmd["state"])
     if action == "vpn":
         from . import desktop
         return desktop.vpn(cmd["what"])

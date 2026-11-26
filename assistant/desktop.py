@@ -318,6 +318,47 @@ def vpn(action="connect", wait_s=30):
     return "Asked OpenVPN to disconnect; it still shows as connected."
 
 
+def radio(what, state):
+    """Wi-Fi / Bluetooth on, off or status, or the mobile hotspot (assistant/radios.ps1, WinRT, no admin)."""
+    if what not in ("wifi", "bluetooth", "hotspot") or state not in ("on", "off", "status"):
+        return "Error: what must be wifi, bluetooth or hotspot; state on, off or status."
+    out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(Path(__file__).with_name("radios.ps1")),
+                          "-What", what, "-State", state], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         timeout=60, creationflags=0x08000000 if sys.platform == "win32" else 0)
+    said = (out.stdout.strip() or out.stderr.strip()[-200:] or "no answer").splitlines()[-1]
+    return said if out.returncode == 0 or said.startswith("Error") else f"Error: {said}"
+
+
+def recent_items(n=6):
+    """[(path, opened datetime)] newest first, from Windows' own Recent folder (files and folders you opened)."""
+    import datetime as dt
+    script = ("$sh = New-Object -ComObject WScript.Shell; Get-ChildItem \"$env:APPDATA\\Microsoft\\Windows\\Recent\\*.lnk\" | "
+              f"Sort-Object LastWriteTime -Descending | Select-Object -First {n * 3} | "
+              "% { $t = $sh.CreateShortcut($_.FullName).TargetPath; if ($t) { \"$($_.LastWriteTime.ToString('s'))|$t\" } }")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=30, creationflags=0x08000000 if sys.platform == "win32" else 0)
+    items, seen = [], set()
+    for line in out.stdout.splitlines():
+        when, _, target = line.partition("|")
+        if target and target.lower() not in seen and Path(target).exists() and not re.search(r"\\AppData\\|\\Temp\\", target, re.I):
+            seen.add(target.lower())
+            items.append((target, dt.datetime.fromisoformat(when)))
+    return items[:n]
+
+
+def left_off(reopen=False):
+    """'Where did I leave off': the last things you opened; with reopen, open the newest three again."""
+    items = recent_items()
+    if not items:
+        return "I can't see anything you opened recently."
+    if reopen:
+        for target, _ in items[:3]:
+            os.startfile(target)
+        return "Reopened: " + ", ".join(Path(t).name for t, _ in items[:3]) + "."
+    lines = [f"{Path(t).name} ({w.strftime('%a %I:%M %p').replace(' 0', ' ')})" for t, w in items]
+    return "Last you had open: " + "; ".join(lines) + ". Say 'reopen my work' to open the first three again."
+
+
 # ------------------------------------------------------------------------------------------- small facts
 def clock():
     return time.strftime("It's %I:%M %p on %A, %d %B.")
