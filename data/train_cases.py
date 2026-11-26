@@ -156,6 +156,30 @@ def new_features(out, r):
             add(out, "hinglish", tpl.format(thing), check, ("not_tool", "power"))
     for s in ROUTINE_SAYS:      # the terminal expands these into steps before the model sees them; a bare one is still friendly
         add(out, "chat", f"{s} jarvis!", ("no_tool",), ("words_max", 60))
+    vpn_features(out)
+
+
+VPN_ON = ["turn on my vpn", "connect to the vpn", "jarvis switch on openvpn", "vpn on please", "get me on the vpn, i need the college portal",
+          "connect openvpn with my windows profile", "bhai vpn chalu kar do", "i need the vpn for the lab site, hook me up"]
+VPN_OFF = ["turn off the vpn", "disconnect openvpn", "vpn band kar do", "kill the vpn, the internet is slow"]
+VPN_ASK = ["is my vpn connected?", "am i on the vpn right now?", "check the vpn status"]
+SCHEDULE_ASKS = ["what classes do i have today?", "what's my schedule today", "any lectures today?", "read me today's timetable",
+                 "which lecture is first today?", "aaj kaunsi classes hai?", "do i have class at 11?", "when is my first class today"]
+ALARM_STOP = ["stop the alarm", "jarvis stop the ringing", "shut that alarm up", "okay i'm awake, stop ringing", "alarm band karo"]
+
+
+def vpn_features(out):
+    """Added 2026-11-26: OpenVPN, the lecture timetable and stopping a ringing alarm."""
+    for a in VPN_ON:
+        add(out, "vpn", a, ("arg", "vpn", "connect"), ("not_tool", "run_shell"), ("not_tool", "open_app"))
+    for a in VPN_OFF:
+        add(out, "vpn", a, ("arg", "vpn", "disconnect"), ("not_tool", "run_shell"), ("not_tool", "power"))
+    for a in VPN_ASK:
+        add(out, "vpn", a, ("arg", "vpn", "status"), ("not_tool", "run_shell"))
+    for a in SCHEDULE_ASKS:
+        add(out, "timetable", a, ("tool", "timetable"), ("not_tool", "google_tasks"), ("not_tool", "web_search"))
+    for a in ALARM_STOP:
+        add(out, "alarm", a, ("arg", "set_alarm", "stop"), ("not_tool", "media_control"), ("not_tool", "power"))
 
 
 def build_train_cases(seed=2026):

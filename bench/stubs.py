@@ -39,7 +39,11 @@ def stub_tools(tb, c, shell=False):
     tb.media_control = lambda action, value=None: f"Done: {action}{f' {value}' if value is not None else ''}."
     tb.send_email = lambda to, subject="", body="", cc=None: f"Email sent to {to}."
     tb.set_alarm = lambda action="set", time=None, message="": (f"Done boss, {'reminder' if message else 'alarm'} set for {time}."
-                                                                 if action == "set" else "You have 1: alarm 7:00 AM.")
+                                                                 if action == "set" else "Alarm stopped. Good morning boss." if action == "stop"
+                                                                 else "You have 1: alarm 7:00 AM.")
+    tb.vpn = lambda action="connect": {"connect": "VPN connected (windows (1)).", "disconnect": "VPN disconnected (windows (1)).",
+                                       "status": "The VPN is not connected."}.get(action, "Error: action must be connect, disconnect or status")
+    tb.timetable = lambda: "Today you have 2 lectures: Operating Systems at 9:00 AM in H-105; DBMS at 11:30 AM in H-204."
     tb.clipboard = lambda action="read", text=None: (c.get("fact") or "Meeting moved to 4 pm, bring the signed forms.") if action == "read" else "Copied."
     tb.read_screen = lambda question="": "A Python error dialog: ModuleNotFoundError: No module named 'pandas'. Title: VS Code."
     tb.find_files = lambda query: (f"C:\\Users\\me\\Downloads\\{re.sub(chr(92) + 'W+', '_', query.lower())[:30]}.pdf  (match 0.41)\n"

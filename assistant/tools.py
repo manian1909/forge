@@ -298,10 +298,25 @@ TOOL_SCHEMAS = [
         "set_alarm",
         "Set an alarm or a timed reminder that rings on this PC (wakes it from sleep), or list or cancel them. Use it for "
         "'wake me up at...', 'alarm for...', 'remind me at/in ... to ...'. Never play music for these.",
-        {"action": {"type": "string", "enum": ["set", "list", "cancel"]},
+        {"action": {"type": "string", "enum": ["set", "list", "cancel", "stop"],
+                    "description": "stop: silence the alarm that is ringing right now"},
          "time": {"type": "string", "description": "set: like '3:30 pm', '7 am tomorrow', 'in 10 minutes'"},
          "message": {"type": "string", "description": "set: what to remind about (empty for a plain alarm)"}},
         ["action"],
+    ),
+    _fn(
+        "vpn",
+        "Connect, disconnect or check the user's OpenVPN (the 'windows (1)' profile). This is the ONLY way to turn the VPN "
+        "on or off; do not use the shell for it.",
+        {"action": {"type": "string", "enum": ["connect", "disconnect", "status"]}},
+        ["action"],
+    ),
+    _fn(
+        "timetable",
+        "The user's lecture timetable: today's classes (with times and rooms). Lecture alarms are set from it by "
+        "themselves. Use it for 'what classes do I have', 'my schedule today'.",
+        {},
+        [],
     ),
     _fn(
         "clipboard",
@@ -856,6 +871,14 @@ class Toolbox:
             return f"Error: could not read the time {time!r}; ask the user for it like '3:30 pm'."
         return alarms.schedule(when, message or "", "reminder" if message else "alarm")
 
+    def vpn(self, action="connect"):
+        from . import desktop
+        return desktop.vpn(action)
+
+    def timetable(self):
+        from . import timetable
+        return timetable.today_text()
+
     def clipboard(self, action="read", text=None):
         from . import pc
         return pc.clipboard(action, text)
@@ -1030,8 +1053,10 @@ GATED_TOOLS = {
     "google_tasks": re.compile(r"\b(tasks?|to-?dos?|remind(?:er)?s?|reminder list)\b", re.I),
     "jarvis_jobs": re.compile(r"\b(jobs?|background|queued?|running|status of)\b", re.I),
     "read_pdf": re.compile(r"\bpdf\b|\.pdf\b", re.I),
-    "set_alarm": re.compile(r"\b(alarms?|wake me|wake up|remind(?:er)?s?|uthana|utha dena|jaga dena|"
+    "set_alarm": re.compile(r"\b(alarms?|ringing|wake me|wake up|remind(?:er)?s?|uthana|utha dena|jaga dena|"
                             r"(?:at|by|for) \d{1,2}(?:[:.]\d{2})?\s*(?:a\.?m|p\.?m))\b", re.I),
+    "vpn": re.compile(r"\b(vpn|openvpn|open vpn)\b", re.I),
+    "timetable": re.compile(r"\b(timetable|time table|schedule|classes|class|lectures?|courses?)\b", re.I),
     "clipboard": re.compile(r"\b(copied|clipboard|paste|copy (?:it|this|that))\b", re.I),
     "read_screen": re.compile(r"\b(screen|on my display|what am i looking at|this error|this window)\b", re.I),
     "type_text": re.compile(r"\b(type|fill|reply (?:to|in) this|write (?:it|this) (?:in|into))\b", re.I),
