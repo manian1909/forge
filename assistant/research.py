@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from . import tasks
-from .tools import norm_url, text_to_docx, unsafe_folder
+from .tools import norm_url as _norm, text_to_docx, unsafe_folder
 
 ROUNDS = 2               # rounds of a one-off job (one search per topic each)
 PAGES_PER_QUERY = 3      # about 45 s of model time per page on this laptop
@@ -113,6 +113,15 @@ def fingerprint(text):
     import hashlib
     words = re.findall(r"[a-z0-9]+", text.lower())[:300]
     return hashlib.sha1(" ".join(words).encode()).hexdigest()[:16]
+
+
+ARXIV_RE = re.compile(r"arxiv\.org/(?:abs|html|pdf)/(\d{4}\.\d{4,5})|10\.48550/arxiv\.(\d{4}\.\d{4,5})", re.I)
+
+
+def norm_url(url):
+    """As tools.norm_url, but one arXiv paper is one address whether it is the abs, html or pdf page, any version, or its DOI."""
+    m = ARXIV_RE.search(url)
+    return f"arxiv:{m.group(1) or m.group(2)}" if m else _norm(url)
 
 
 def site(url):

@@ -297,3 +297,10 @@ def test_links_named_in_a_kept_page_are_opened_next_round(tmp_path, monkeypatch)
     assert task["research"]["follow"] == ["https://github.com/acme/vdb"]
     research.run_round(task, tmp_path, lambda m: None, **fakes)
     assert opened[1] == "https://github.com/acme/vdb" and task["research"]["follow"] == []
+
+
+def test_one_arxiv_paper_is_one_address():
+    urls = ["https://arxiv.org/html/2509.06586", "https://arxiv.org/abs/2509.06586", "http://arxiv.org/abs/2509.06586v2",
+            "https://arxiv.org/pdf/2509.06586", "https://doi.org/10.48550/arxiv.2509.06586"]
+    assert {research.norm_url(u) for u in urls} == {"arxiv:2509.06586"}
+    assert research.norm_url("https://www.x.org/a/") == "x.org/a"
