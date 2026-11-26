@@ -280,6 +280,44 @@ def power(action):
     return "Error: action must be lock, sleep, shutdown, restart, signout or cancel."
 
 
+# ------------------------------------------------------------------------------------------- vpn
+OPENVPN_GUI = Path(r"C:\Program Files\OpenVPN\bin\openvpn-gui.exe")
+
+
+def vpn_up():
+    """True when an OpenVPN adapter is connected."""
+    out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                          "Get-NetAdapter | ? { $_.InterfaceDescription -match 'TAP-Windows|Wintun|OpenVPN|ovpn-dco' -and $_.Status -eq 'Up' } | Measure | % Count"],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                         creationflags=0x08000000 if sys.platform == "win32" else 0)
+    return out.stdout.strip() not in ("", "0")
+
+
+def vpn(action="connect", wait_s=30):
+    """Connect or disconnect the OpenVPN GUI profile (config "vpn_profile", default the owner's 'windows (1)')."""
+    if not OPENVPN_GUI.exists():
+        return "Error: OpenVPN GUI is not installed (C:\\Program Files\\OpenVPN)."
+    from .tui import load_config
+    profile = load_config().get("vpn_profile") or "windows (1)"
+    if action == "status":
+        return "The VPN is connected." if vpn_up() else "The VPN is not connected."
+    import psutil
+    running = any(p.info["name"] == "openvpn-gui.exe" for p in psutil.process_iter(["name"]))
+    verb = "connect" if action == "connect" else "disconnect"
+    args = ["--command", verb, profile] if running else (["--connect", profile] if verb == "connect" else None)
+    if args is None:
+        return "The VPN is not connected."
+    subprocess.Popen([str(OPENVPN_GUI), *args], close_fds=True)
+    end = time.time() + wait_s
+    while time.time() < end:
+        time.sleep(2)
+        if vpn_up() == (verb == "connect"):
+            return f"VPN {'connected' if verb == 'connect' else 'disconnected'} ({profile})."
+    if verb == "connect":
+        return f"Error: the VPN did not connect within {wait_s} s. OpenVPN may be asking for a password in its window."
+    return "Asked OpenVPN to disconnect; it still shows as connected."
+
+
 # ------------------------------------------------------------------------------------------- small facts
 def clock():
     return time.strftime("It's %I:%M %p on %A, %d %B.")

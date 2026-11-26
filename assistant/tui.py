@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -1242,7 +1243,13 @@ def main(argv=None):
         face = avatar.start_for(ui, bridge)       # shows while she listens or talks
     close_handler = serve.on_console_close(lambda: serve.shut_down_all(args.url))   # noqa: F841 (must stay referenced)
     if not os.environ.get("PYTEST_CURRENT_TEST"):
-        from . import daily
+        from . import daily, timetable
+        def book():                          # top up the week's lecture alarms (one PowerShell call each: off the start path)
+            try:
+                timetable.book_alarms()
+            except Exception as e:  # noqa: BLE001 - a bad timetable file must not stop the chat
+                console.print(f"[dim]lecture alarms not booked: {e}[/dim]")
+        threading.Thread(target=book, daemon=True).start()
         try:
             if daily.start_if_due():
                 console.print("[dim]Today's self check started in the background (once a day; see ~/.forge/daily.log).[/dim]")

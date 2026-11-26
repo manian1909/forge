@@ -139,8 +139,21 @@ def parse(text):
     alarm = alarms.parse(text)      # the raw text: normalise turns 6:30 into "6 30"
     if alarm:
         return {"action": "alarm", **alarm}
+    if re.search(r"\b(?:my|the|today s|todays) (?:schedule|timetable|time table|classes|lectures)\b|\b(?:classes|lectures)\b", t) \
+            and re.search(r"\btoday\b|^(?:my )?(?:schedule|timetable)$|\b(?:what|which|any|tell|read)\b", t) \
+            and len(t.split()) <= 9 and not re.search(r"\b(?:set|make|create|add|change|update|save|write|cancel|bunk|skip)\b", t):
+        return {"action": "schedule"}
+    if re.search(r"\b(?:vpn|openvpn|open vpn)\b", t) and len(t.split()) <= 8:
+        op = ("disconnect" if re.search(r"\b(?:off|disconnect|stop|close|kill|disable)\b", t)
+              else "status" if re.search(r"\b(?:is|status|connected\?|check)\b", t) and not re.search(r"\b(?:on|connect|start|enable)\b", t)
+              else "connect")
+        return {"action": "vpn", "what": op}
     for action, pattern in PATTERNS:
         if re.match(pattern, t):
+            if action == "pause":
+                from . import alarms
+                if alarms.ringing():           # "jarvis stop" while an alarm rings stops the alarm, not the music
+                    return {"action": "alarm", "op": "stop"}
             return {"action": action}
 
     is_play = bool(re.match(r"(play|put on|start playing|listen to)\s+\S", t))
@@ -237,6 +250,12 @@ def run(cmd, toolbox=None):
     if action == "power":
         from . import desktop
         return desktop.power(cmd["what"])
+    if action == "schedule":
+        from . import timetable
+        return timetable.today_text()
+    if action == "vpn":
+        from . import desktop
+        return desktop.vpn(cmd["what"])
     if action == "open_app":
         from . import desktop
         return desktop.open_app(cmd["name"])

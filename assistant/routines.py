@@ -9,8 +9,9 @@ import re
 from .session import forge_home
 
 DEFAULTS = {
-    "good morning": "play some calm morning music, and then tell me today's weather in Hyderabad, and then tell me what "
-                    "alarms and reminders I have, and then open gmail.com",
+    "good morning": "play some calm morning music, and then tell me today's weather in Hyderabad, and then tell me my "
+                    "lectures for today exactly as written here: \"{schedule}\", and then tell me what alarms and reminders "
+                    "I have, and then open gmail.com",
     "good night": "tell me what alarms I have for tomorrow, and then pause the music",
     "study mode": "play lofi study music, and then open my Downloads folder",
 }
@@ -34,4 +35,8 @@ def load():
 def expand(text):
     """The routine's steps when the whole message is a routine's phrase ("Jarvis, good morning!"), else None."""
     said = re.sub(r"[^\w\s]", "", LEAD_RE.sub("", text or "")).strip().lower()
-    return load().get(said)
+    steps = load().get(said)
+    if steps and "{schedule}" in steps:
+        from . import timetable
+        steps = steps.replace("{schedule}", timetable.today_text())     # code reads the timetable; the model only says it
+    return steps

@@ -162,7 +162,7 @@ def _ps(script):
                           text=True, encoding="utf-8", errors="replace", timeout=60, creationflags=0x08000000 if sys.platform == "win32" else 0)
 
 
-def schedule(when, message="", kind="alarm"):
+def schedule(when, message="", kind="alarm", lecture=None):
     """Make the scheduled task. Returns the sentence jarvis says."""
     aid = uuid.uuid4().hex[:8]
     py = sys.executable.replace("python.exe", "pythonw.exe")       # no console window when it rings
@@ -179,6 +179,8 @@ def schedule(when, message="", kind="alarm"):
         return f"Error: could not set it ({out.stderr.strip()[-200:]})"
     data = load()
     data[aid] = {"when": when.isoformat(timespec="minutes"), "message": message, "kind": kind}
+    if lecture:
+        data[aid]["lecture"] = lecture          # booked from the timetable: not booked twice
     _save(data)
     if kind == "reminder":
         return f"Okay boss, I'll remind you {say_time(when)}" + (f" to {message}." if message else ".")
@@ -191,7 +193,8 @@ def upcoming():
 
 
 def describe():
-    items = upcoming()
+    soon = (dt.datetime.now() + dt.timedelta(days=1)).isoformat()
+    items = [(k, a) for k, a in upcoming() if not a.get("lecture") or a["when"] <= soon]   # a week of lecture alarms is noise
     if not items:
         return "You have no alarms or reminders set."
     parts = [f"{a['kind']} {say_time(dt.datetime.fromisoformat(a['when']))}" + (f" ({a['message']})" if a["message"] else "")
@@ -206,7 +209,29 @@ def cancel_all():
     return f"Cancelled {n} alarm{'s' if n != 1 else ''} and reminders." if n else "There was nothing to cancel."
 
 
+def _ring_file():
+    return forge_home() / "alarm.ringing"
+
+
+def ringing():
+    """An alarm is ringing right now (its fire process is alive)."""
+    try:
+        import psutil
+        return psutil.pid_exists(int(_ring_file().read_text()))
+    except (OSError, ValueError, ImportError):
+        return False
+
+
+def stop_ringing():
+    if not ringing():
+        return "No alarm is ringing."
+    (forge_home() / "alarm.stop").write_text("1")
+    return "Alarm stopped. Good morning boss."
+
+
 def run(cmd):
+    if cmd["op"] == "stop":
+        return stop_ringing()
     if cmd["op"] == "list":
         return describe()
     if cmd["op"] == "cancel":
@@ -227,6 +252,24 @@ def fire(aid):
     else:
         line = f"Wake up boss! It's {now}." + (f" {a['message']}." if a.get("message") else " Time to get up.")
     done = threading.Event()
+    import os
+    stop_file = forge_home() / "alarm.stop"
+    stop_file.unlink(missing_ok=True)
+    _ring_file().write_text(str(os.getpid()))
+    from . import media
+    try:
+        before = media.get_volume()
+        media.set_volume(100)                   # an alarm you cannot hear is no alarm; the old level comes back after
+    except Exception:  # noqa: BLE001 - no audio API: ring at the current level
+        before = None
+
+    def watch_stop():                           # "jarvis stop" from the voice service, or the phone
+        while not done.is_set():
+            if stop_file.exists():
+                done.set()
+                ctypes.windll.user32.PostMessageW(ctypes.windll.user32.FindWindowW(None, "Jarvis " + a["kind"]), 0x0010, 0, 0)
+            done.wait(0.5)
+    threading.Thread(target=watch_stop, daemon=True).start()
 
     def ring():
         import winsound
@@ -256,6 +299,13 @@ def fire(aid):
     ctypes.windll.user32.MessageBoxW(0, line, "Jarvis " + a["kind"], 0x40 | 0x40000 | 0x1000)   # info, topmost, system modal
     done.set()
     t.join(2)
+    _ring_file().unlink(missing_ok=True)
+    stop_file.unlink(missing_ok=True)
+    if before is not None:
+        try:
+            media.set_volume(before)
+        except Exception:  # noqa: BLE001
+            pass
     data = load()
     data.pop(aid, None)
     _save(data)
