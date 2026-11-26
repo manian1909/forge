@@ -276,9 +276,20 @@ def make_topic(plan, name, text):
             "queries": _queries(data) or [" ".join(text.split()[:8])], "used": []}
 
 
+ANGLES = ("github repo", "open source project", "survey paper", "tutorial", "benchmark comparison", "reddit discussion",
+          "best alternatives", "how to build", "2025", "2026", "architecture", "self-hosted", "local offline", "python library",
+          "case study", "limitations and problems", "awesome list", "blog post", "hacker news", "youtube walkthrough")
+
+
 def more_queries(plan, topic):
-    return _queries(_form(plan, f"{topic['name']}: {topic['summary']}\n\nThese searches were already run, so give 5 different "
-                                f"ones (other angles, other words): {'; '.join(topic['used'][-15:])}"), topic["used"])
+    """New searches from the model; when its answer is unusable (often, for the 8B), code-made angles not run yet,
+    so a repeating job never stops just because the model ran out of ideas."""
+    got = _queries(_form(plan, f"{topic['name']}: {topic['summary']}\n\nThese searches were already run, so give 5 different "
+                               f"ones (other angles, other words): {'; '.join(topic['used'][-15:])}"), topic["used"])
+    if got:
+        return got
+    words = " ".join(topic.get("summary", "").split()[:6]) or topic["name"]
+    return _queries({"queries": [f"{base} {a}" for a in ANGLES for base in (topic["name"], words)]}, topic["used"])[:5]
 
 
 def judge_page(judge, topic, url, page):

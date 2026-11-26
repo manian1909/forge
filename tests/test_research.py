@@ -93,6 +93,7 @@ def test_a_round_reads_the_files_searches_judges_and_writes_the_named_file(tmp_p
     assert searched == ["Crux Finder q1", "Crux Finder q2", "Agent Courtroom q1", "Agent Courtroom q2"]   # every search swept at once
     text = (repo / "research.txt").read_text(encoding="utf-8")                   # the file and folder the request named (a path with a space)
     assert "# Crux Finder" in text and "# Agent Courtroom" in text and text.count("What it is:") == 4
+    monkeypatch.setattr(research, "ANGLES", ())                                  # no code-made searches either
     assert research.run_round(task, tmp_path / "results", log.append, **_fakes(searched)) == 0          # nothing new is left
     assert len(searched) == 4 and len(task["research"]["found"]) == 4 and task["research"]["dry"] == 1
     saved = tasks.load(task["id"])
@@ -131,7 +132,7 @@ def test_a_one_off_research_job_runs_its_rounds_and_ends_with_the_file(tmp_path,
     class NoAgent:
         llm, messages = object(), []
     done = tasks.run_one(task, NoAgent, None, lambda m: None, results_dir=tmp_path / "results", sleep=lambda s: None)
-    assert done["status"] == "done" and tasks.stats_of(done)["rounds"] == research.ROUNDS and len(done["research"]["found"]) == 4
+    assert done["status"] == "done" and tasks.stats_of(done)["rounds"] == research.ROUNDS and len(done["research"]["found"]) == 8   # round 2 ran code-made searches
     assert "research.txt" in done["answer"] and (repo / "research.txt").is_file()
     from assistant import wa_inbox
     assert wa_inbox.candidate_paths(done)[0] == str(repo / "research.txt")       # so the phone gets the file even with a space in its path
@@ -318,3 +319,17 @@ def test_one_arxiv_paper_is_one_address():
             "https://arxiv.org/pdf/2509.06586", "https://doi.org/10.48550/arxiv.2509.06586"]
     assert {research.norm_url(u) for u in urls} == {"arxiv:2509.06586"}
     assert research.norm_url("https://www.x.org/a/") == "x.org/a"
+
+
+def test_new_search_ideas_come_from_code_when_the_model_gives_none():
+    t = {"name": "Personal AI Assistant", "summary": "a local jarvis", "used": ["Personal AI Assistant github repo"]}
+    got = research.more_queries(lambda text: "not json", t)
+    assert len(got) == 5 and "Personal AI Assistant github repo" not in got
+
+
+def test_repeating_jobs_take_turns(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    a, b = tasks.add("regular job: research x on the web"), tasks.add("regular job: research y on the web")
+    a["turn_at"] = 100.0
+    tasks.save(a)
+    assert tasks.next_task()["id"] == b["id"]
