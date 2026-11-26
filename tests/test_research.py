@@ -78,7 +78,7 @@ def _fakes(searched):
         if page > 1:
             return []
         searched.append(query)
-        return [f"https://x.org/{query.replace(' ', '-')}/{i}" for i in (1, 2)]
+        return [f"https://{query.replace(' ', '-')}.org/{i}" for i in (1, 2)]
 
     def judge(text):
         return json.dumps({"relevant": text.count("/1)") == 1, "title": "Tool " + text.split("PAGE (")[1].split(")")[0][-9:],
@@ -89,15 +89,15 @@ def _fakes(searched):
 def test_a_round_reads_the_files_searches_judges_and_writes_the_named_file(tmp_path, monkeypatch):
     monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
     (task, repo), searched, log = _job(tmp_path), [], []
-    assert research.run_round(task, tmp_path / "results", log.append, **_fakes(searched)) == 2
-    assert searched == ["Crux Finder q1", "Agent Courtroom q1"]                       # one search per file, never the same one twice
+    assert research.run_round(task, tmp_path / "results", log.append, **_fakes(searched)) == 4
+    assert searched == ["Crux Finder q1", "Crux Finder q2", "Agent Courtroom q1", "Agent Courtroom q2"]   # every search swept at once
     text = (repo / "research.txt").read_text(encoding="utf-8")                   # the file and folder the request named (a path with a space)
-    assert "# Crux Finder" in text and "# Agent Courtroom" in text and text.count("What it is:") == 2 and "/2" not in text
-    assert research.run_round(task, tmp_path / "results", log.append, **_fakes(searched)) == 2
-    assert searched[2:] == ["Crux Finder q2", "Agent Courtroom q2"] and len(task["research"]["found"]) == 4
+    assert "# Crux Finder" in text and "# Agent Courtroom" in text and text.count("What it is:") == 4
+    assert research.run_round(task, tmp_path / "results", log.append, **_fakes(searched)) == 0          # nothing new is left
+    assert len(searched) == 4 and len(task["research"]["found"]) == 4 and task["research"]["dry"] == 1
     saved = tasks.load(task["id"])
     assert saved["doc_file"] == str(repo / "research.txt") and len(saved["research"]["seen"]) == 8      # a restart carries on from here
-    assert research.answer(task).startswith(f"Done, it's saved in {repo / 'research.txt'}")
+    assert research.answer(task).startswith(f"Done, it's saved in {repo / 'research.txt'}. I collected 8 things")
 
 
 def test_out_of_searches_it_asks_for_new_ones_and_a_bad_form_drops_only_that_page(tmp_path, monkeypatch):
@@ -105,11 +105,10 @@ def test_out_of_searches_it_asks_for_new_ones_and_a_bad_form_drops_only_that_pag
     (task, repo), searched = _job(tmp_path), []
     fakes = _fakes(searched)
     research.run_round(task, None, lambda m: None, **fakes)
-    research.run_round(task, None, lambda m: None, **fakes)
     fakes["plan"] = lambda text: json.dumps({"name": "x", "summary": "y", "queries": ["Crux Finder q1", "a new angle"]})
     fakes["judge"] = lambda text: "not json"
     assert research.run_round(task, None, lambda m: None, **fakes) == 0
-    assert searched[4:6] == ["a new angle", "Crux Finder q1"] and len(task["research"]["found"]) == 4   # a topic never repeats its own search
+    assert searched[4] == "a new angle" and "Crux Finder q1" not in searched[4:5] and len(task["research"]["found"]) == 4
 
 
 def test_no_named_file_goes_to_the_results_folder_as_word_when_a_doc_is_asked(tmp_path, monkeypatch):
@@ -119,7 +118,7 @@ def test_no_named_file_goes_to_the_results_folder_as_word_when_a_doc_is_asked(tm
     assert out.parent == tmp_path / "results" and out.suffix == ".docx"
     research.run_round(task, tmp_path / "results", lambda m: None, **_fakes([]))
     from docx import Document
-    assert any("Similar work found" in p.text for p in Document(out).paragraphs)
+    assert any("Read and judged close" in p.text for p in Document(out).paragraphs)
 
 
 def test_a_one_off_research_job_runs_its_rounds_and_ends_with_the_file(tmp_path, monkeypatch):
@@ -215,15 +214,15 @@ def test_a_dropped_lookup_is_tried_again_and_never_uses_up_the_search_or_the_pag
 
     def flaky(url):
         fails["n"] += 1
-        if fails["n"] <= 1 or "Courtroom" in url:           # one dropped lookup, and a site that never opens
+        if fails["n"] <= 1:                                 # one dropped lookup
             raise OSError("getaddrinfo failed")
-        return "page text " * 80
+        return f"{url} " + "page text " * 80
     fakes["fetch"] = flaky
     dead = fakes["search"]
-    fakes["search"] = lambda q, page=1: dead(q, page) if "Crux" in q or searched.append("failed") else 1 / 0
-    assert research.run_round(task, None, lambda m: None, sleep=lambda s: None, **fakes) == 1
+    fakes["search"] = lambda q, page=1: dead(q, page) if "Crux" in q else 1 / 0     # the second topic's search never goes through
+    assert research.run_round(task, None, lambda m: None, sleep=lambda s: None, **fakes) == 2
     crux, court = task["research"]["topics"]
-    assert crux["used"] == ["Crux Finder q1"] and len(task["research"]["seen"]) == 2          # the first page opened on the second try
+    assert crux["used"] == ["Crux Finder q1", "Crux Finder q2"] and "dead" not in research.catalog(task).counts()
     assert court["used"] == [] and court["queries"][0] == "Agent Courtroom q1"                # still first in line for the next round
 
 
@@ -232,25 +231,20 @@ def test_repeats_send_the_search_one_page_deeper_then_to_a_new_angle(tmp_path, m
     task = tasks.add("research vector databases on the web")
     calls, log = [], []
 
-    def search(query, page=1):          # the same top links every time on page 1, new ones only deeper
+    def search(query, page=1):          # the same top links for every search, new ones only deeper
         calls.append((query, page))
-        top = [f"https://a.org/top/{i}" for i in (1, 2)] + ["https://same.org/1", "https://same.org/2", "https://same.org/3"]
+        top = [f"https://a.org/top/{i}" for i in (1, 2)] + [f"https://same.org/{i}" for i in (1, 2, 3, 4)]
         return top if page == 1 else [f"https://b.org/{query.replace(' ', '-')}/p{page}"] if page <= 3 else []
 
-    fetch = lambda url: ("mirror " * 80) if "mirror" in url else f"{url} " + "words " * 80
     fakes = dict(plan=lambda text: json.dumps({"name": "VDB", "summary": "s", "queries": ["vector db one", "vector db two"]}),
-                 search=search, fetch=fetch, papers=False,
+                 search=search, fetch=lambda url: f"{url} " + "words " * 80, papers=False,
                  judge=lambda text: json.dumps({"relevant": True, "title": "t", "kind": "tool", "what": "w", "relation": "r"}))
     research.run_round(task, tmp_path, log.append, **fakes)
-    assert calls == [("vector db one", 1)]
-    seen = task["research"]["seen"]
-    assert len(seen) == 3 and sum("same.org" in u for u in seen) <= research.PER_SITE      # one site cannot fill a round
-    research.run_round(task, tmp_path, log.append, **fakes)          # 2 unread left on page 1: it stays there
-    research.run_round(task, tmp_path, log.append, **fakes)          # page 1 all read: page 2 at once, no round lost
-    assert calls[-2:] == [("vector db one", 1), ("vector db one", 2)] and seen[-1].endswith("/p2")
-    for _ in range(3):
-        research.run_round(task, tmp_path, log.append, **fakes)
-    assert ("vector db two", 1) in calls and task["research"]["dry"] == 0      # page 4 was empty: on to the next search
+    assert calls == [("vector db one", 1), ("vector db one", 2), ("vector db one", 3), ("vector db one", 4)]
+    assert sum("same.org" in u for u in task["research"]["seen"]) <= research.PER_SITE      # one site cannot fill a round
+    research.run_round(task, tmp_path, log.append, **fakes)
+    assert calls[4:6] == [("vector db two", 1), ("vector db two", 2)] and any("page 1): vector db two -> 6 results, 0 new" in m for m in log)
+    assert research.catalog(task).has("b.org/vector-db-two/p2")                  # the repeats were not the end of it
 
 
 def test_a_copy_at_another_address_is_not_judged_twice_and_runs_dry_say_so(tmp_path, monkeypatch):
@@ -294,9 +288,29 @@ def test_links_named_in_a_kept_page_are_opened_next_round(tmp_path, monkeypatch)
                  search=lambda q, page=1: ["https://blog.org/a"] if page == 1 else [], fetch=fetch, papers=False,
                  judge=lambda text: json.dumps({"relevant": True, "title": "t", "kind": "tool", "what": "w", "relation": "r"}))
     research.run_round(task, tmp_path, lambda m: None, **fakes)
-    assert task["research"]["follow"] == ["https://github.com/acme/vdb"]
+    assert research.catalog(task).get("github.com/acme/vdb")["status"] == "new"
     research.run_round(task, tmp_path, lambda m: None, **fakes)
-    assert opened[1] == "https://github.com/acme/vdb" and task["research"]["follow"] == []
+    assert opened == ["https://blog.org/a", "https://github.com/acme/vdb"]
+
+
+def test_the_catalog_keeps_one_row_per_thing_and_ranks_by_the_topic():
+    from assistant import catalog
+    catalog._selftest()
+
+
+def test_nothing_found_is_lost_from_the_write_up(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path / "home"))
+    task = tasks.add("find research papers on llm debate for dispute resolution")
+    many = [{"url": f"https://arxiv.org/abs/2501.{i:05d}", "title": f"Paper number {i} on debate", "abstract": "debate " * 30,
+             "who": "A", "year": 2025} for i in range(60)]
+    research.run_round(task, tmp_path, lambda m: None, search=lambda q, page=1: [], fetch=lambda u: "", cites=False,
+                       papers=lambda q, page=1: many if page == 1 else many[:10],      # page 2 repeats: no new rows
+                       plan=lambda t: json.dumps({"name": "D", "summary": "s", "queries": ["llm debate disputes"]}),
+                       judge=lambda t: json.dumps({"relevant": False}))
+    cat = research.catalog(task)
+    assert sum(cat.counts().values()) == 60 and cat.counts()["new"] == 60 - research.JUDGE_PER_ROUND
+    text = research.document(task)
+    assert f"({60 - research.JUDGE_PER_ROUND} not read yet)" in text and text.count("[paper] https://arxiv.org/abs/") == 60 - research.JUDGE_PER_ROUND
 
 
 def test_one_arxiv_paper_is_one_address():
