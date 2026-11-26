@@ -1,7 +1,7 @@
 """The owner's lecture timetable: today's classes for "good morning", and an alarm before each lecture.
 
 ~/.forge/timetable.json:
-    {"remind_min": 10,
+    {"remind_min": 5,
      "Monday": [{"start": "09:00", "end": "10:00", "course": "Operating Systems", "room": "H-105"}], "Tuesday": [...]}
 
 Lecture alarms are ordinary jarvis alarms (assistant.alarms), booked for the next 7 days and topped up on every jarvis
@@ -52,7 +52,7 @@ def today_text(day=None, table=None):
 def plan(now, table, booked):
     """(when, message, key) for each lecture alarm in the next 7 days that is not booked yet."""
     out = []
-    before = dt.timedelta(minutes=int(table.get("remind_min", 10)))
+    before = dt.timedelta(minutes=int(table.get("remind_min", 5)))
     for i in range(8):
         day = now.date() + dt.timedelta(days=i)
         for r in classes(day, table):
@@ -82,7 +82,7 @@ def _selftest():
     mon = dt.datetime(2026, 11, 30, 8, 0)               # a Monday
     assert today_text(mon.date(), t) == "Today you have 2 lectures: DSA at 9:00 AM; OS at 11:00 AM in H-105."
     p = plan(mon, t, set())
-    assert [w.strftime("%d %H:%M") for w, _, _ in p] == ["30 08:50", "30 10:50"], p   # next Monday is past 7 days
+    assert [w.strftime("%d %H:%M") for w, _, _ in p] == ["30 08:55", "30 10:55"], p   # next Monday is past 7 days
     assert plan(mon, t, {k for _, _, k in p}) == []
     assert today_text(dt.date(2026, 12, 1), t).startswith("No lectures")
 

@@ -270,6 +270,9 @@ def fire(aid):
                 ctypes.windll.user32.PostMessageW(ctypes.windll.user32.FindWindowW(None, "Jarvis " + a["kind"]), 0x0010, 0, 0)
             done.wait(0.5)
     threading.Thread(target=watch_stop, daemon=True).start()
+    from . import phonecall
+    if a["kind"] == "alarm":                    # alarms ring the phone too (if Twilio keys are set); reminders do not
+        threading.Thread(target=phonecall.call_me, args=(line,), daemon=True).start()
 
     def ring():
         import winsound
