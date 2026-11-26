@@ -63,6 +63,24 @@ def cut_bot_tail(text):
     return cut or text
 
 # "Let me run it:" with no tool call behind it means the model stopped one step early
+# after a tool error the honest answer names the next best way, so the user is not left with a dead end
+FALLBACK = {
+    "open_app": "say 'open <app> website' and I'll open it in the browser, or pin the app to the Start menu so I can find it.",
+    "open_url": "copy the link into Chrome yourself, or ask me to search for the site's name.",
+    "open_folder": "say 'find my <folder> folder' and I'll search for it, or give me the full path.",
+    "play_music": "say 'play <song> on youtube' or 'on spotify'.",
+    "whatsapp": "check that WhatsApp Web is logged in on this PC (scan the QR in jarvis's Chrome), then ask again.",
+    "send_email": "check that Outlook is open and signed in, then ask again.",
+    "fetch_url": "ask me to search for the topic instead; another site may have it.",
+    "web_search": "try again in a minute (the search can rate-limit), or give me a link to read.",
+    "vpn": "open OpenVPN GUI from the tray, right-click, Connect (it may want your password).",
+    "radio": "use the quick settings panel (Win + A).",
+    "set_alarm": "set it in the Windows Clock app for now, and tell me the error so it gets fixed.",
+    "read_file": "say 'find my <file name>' and I'll search for it, or give me the full path.",
+    "find_files": "give me a word from the file's name, or the folder it is in.",
+    "send_to_phone": "make sure the jarvis worker is running (/standby on) so WhatsApp is open.",
+    "read_pdf": "give me the full path, or open it and ask me to read the screen.",
+}
 ANNOUNCE_RE = re.compile(r"\b(let me|let's|i'll|i will|i'm going to|i am going to|now i'll|next,? i'll)\b(?! know)", re.I)
 # a request to do something on the PC, and a reply that says it was done (or tells the user to do it) with no tool behind it
 DESKTOP_RE = re.compile(r"\b(lock|shut ?down|restart|reboot|hibernate|sign out|log (out|off)|play|launch|mute)\b|"
@@ -396,7 +414,7 @@ class Agent:
 
     def _loop(self, user_text, on_token, on_tool, on_result, on_verify, on_retry):
         all_stats = []
-        used_tools, tainted, last_run, last_error = False, False, None, None
+        used_tools, tainted, last_run, last_error, error_tool = False, False, None, None, None
         nudges = faith_nudges = verify_rounds = 0
         tested_ok, verified, pending = False, set(), None
         offered = tools_for(user_text, self.messages[:-1]) if self.gate_tools else TOOL_SCHEMAS
@@ -485,7 +503,8 @@ class Agent:
                     continue
                 tail = text.strip()[-250:]
                 if last_error and ANNOUNCE_RE.search(tail) and not tail.endswith("?"):
-                    text = message["content"] = f"That didn't work: {last_error}"      # still promising after the pushes: the tool's own error is the honest answer
+                    text = message["content"] = f"That didn't work: {last_error}" + (      # still promising after the pushes: the tool's own error is the honest answer
+                        f"\nNext best: {FALLBACK[error_tool]}" if error_tool in FALLBACK else "")
                 code = "\n\n".join(CODE_BLOCK_RE.findall(text))
                 digest = hashlib.sha1(code.encode()).hexdigest()
                 if self.verify_code and code.strip() and not tested_ok and verify_rounds < 3 and digest not in verified:
@@ -554,6 +573,7 @@ class Agent:
                             tested_ok = True
                 failed = re.search(r"(?:^|\] )Error: (.+)", result[:500])
                 last_error = failed.group(1).strip() if failed else None
+                error_tool = name if failed else None
                 if name == "web_search":
                     last_search = result
                 if name == "fetch_url":
