@@ -49,6 +49,7 @@ HELP = """[bold]Commands[/bold]
   [cyan]/context[/cyan]         how full the model's context window is, and what fills it
   [cyan]/compact[/cyan] [focus]  summarise the conversation to free context (happens by itself near the limit)
   [cyan]/usage[/cyan]           tokens used this session, today and in total
+  [cyan]/canido[/cyan]          what you can rely on me for (from the newest stress test)
   [cyan]/listen[/cyan] [on|off]  start or stop hearing "Jarvis" (off also frees the microphone from the background service)
   [cyan]/undo[/cyan]            forget the last exchange   [cyan]/retry[/cyan] ask the last request again
   [cyan]/skills[/cyan]          how-to notes (PDF, Excel, Word, slides, charts, APIs) added when a request needs them; [cyan]/skill <name>[/cyan] forces one
@@ -682,6 +683,9 @@ class Jarvis:
             self.compact(rest)
         elif cmd in ("/usage", "/cost"):
             self.show_usage()
+        elif cmd == "/canido":
+            from . import reliability
+            c.print(reliability.card(self.llm.model))
         elif cmd in ("/undo", "/retry"):
             if not self.undo():
                 c.print("[dim]nothing to undo[/dim]")
