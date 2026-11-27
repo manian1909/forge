@@ -348,7 +348,8 @@ def topic_words(t):
 
 def off_topic(words, row):
     """Too few of the topic's own words in the title and text to be worth a model call (only with a real summary)."""
-    if len(words) < 8:
+    # shortcut: papers only (a full abstract); on job 74's web snippets it dropped 196 of 418 good pages (OpenJarvis too)
+    if len(words) < 8 or row.get("kind", "paper") != "paper":
         return False
     return len(words & set(re.findall(r"[a-z0-9]{3,}", f"{row['title']} {row['body']}".lower()))) < MIN_SHARED
 

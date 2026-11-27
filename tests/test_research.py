@@ -361,3 +361,8 @@ def test_a_row_sharing_under_two_topic_words_is_not_sent_to_the_model():
     assert research.off_topic(words, {"title": "NashOpt: a Python library for Nash equilibria", "body": "games"})
     assert not research.off_topic(words, {"title": "Fast LLM quantization", "body": "offloading layers to cpu"})
     assert not research.off_topic(research.topic_words({"name": "x", "summary": "tiny"}), {"title": "a", "body": "b"})
+
+
+def test_the_topic_word_filter_never_drops_a_web_page():
+    t = {"name": "FastLLM", "summary": "running larger llms faster on a small laptop gpu with quantization and offloading"}
+    assert not research.off_topic(research.topic_words(t), {"kind": "web", "title": "OpenJarvis", "body": "personal ai"})
