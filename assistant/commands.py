@@ -120,6 +120,32 @@ MULTI_STEP = re.compile(r"\b(?:and then|after that|after this|afterwards|followe
                         r"\bthen (?:lock|play|open|send|shut|restart|sign|start|turn|mute|put|set|pause|skip)\b")
 
 
+PRESS_RE = re.compile(r"^(?:please\s+)?(?:press|hit|tap|push)\s+(?:the\s+)?(?:letter\s+)?(.+?)(?:\s+(?:key|button|keys))?(?:\s+please)?$")
+KEY_WORDS = {"control": "ctrl", "ctl": "ctrl", "escape": "esc", "return": "enter", "windows": "win", "spacebar": "space", "space bar": "space",
+             "delete": "delete", "backspace": "backspace", "page down": "pagedown", "page up": "pageup",
+             "up arrow": "up", "down arrow": "down", "left arrow": "left", "right arrow": "right", "arrow up": "up",
+             "arrow down": "down", "arrow left": "left", "arrow right": "right", "caps lock": "capslock",
+             "print screen": "printscreen", "f 5": "f5", "alternate": "alt"}
+KNOWN_KEYS = set("abcdefghijklmnopqrstuvwxyz0123456789") | {f"f{i}" for i in range(1, 13)} | {
+    "ctrl", "alt", "shift", "win", "esc", "enter", "space", "tab", "delete", "backspace", "home", "end", "pagedown",
+    "pageup", "up", "down", "left", "right", "capslock", "printscreen", "insert"}
+
+
+def press_keys_of(t):
+    """'press d', 'hit enter', 'press control shift t', 'press ctrl plus s' -> 'd', 'enter', 'ctrl+shift+t', 'ctrl+s'.
+    None when the words after 'press' are not all keys ('press the play button on the site' goes to the model)."""
+    m = PRESS_RE.match(t)
+    if not m:
+        return None
+    s = m.group(1).replace("+", " plus ")
+    for spoken, key in sorted(KEY_WORDS.items(), key=lambda kv: -len(kv[0])):
+        s = re.sub(rf"\b{spoken}\b", key, s)
+    parts = [p for p in re.split(r"\s+(?:plus|and|then)?\s*|\s+", s) if p and p not in ("plus", "and")]
+    if not parts or len(parts) > 4 or not all(p in KNOWN_KEYS for p in parts):
+        return None
+    return "+".join(dict.fromkeys(parts))
+
+
 def parse(text):
     """Return a command dict, or None when this is not a simple command (hand it to the model).
 
@@ -132,6 +158,9 @@ def parse(text):
         return None
     if MULTI_STEP.search(t):        # several steps in order go to the model; the one command inside would skip the rest
         return None
+    keys = press_keys_of(t)
+    if keys and not power_intent(t):        # "press windows l" stays a lock, with its own safety rules
+        return {"action": "press", "keys": keys}
     from . import alarms, memory
     mem = memory.parse(text)
     if mem:
@@ -247,6 +276,9 @@ def _folder_spec(rest):
 def run(cmd, toolbox=None):
     """Do a parsed command; returns a short sentence to show or say."""
     action = cmd["action"]
+    if action == "press":
+        from . import pc
+        return pc.press_keys(cmd["keys"])
     if action == "play":
         from . import desktop, vocab
         vocab.remember(cmd["query"])

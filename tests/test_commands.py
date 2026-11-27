@@ -135,3 +135,11 @@ def test_run_small_facts(monkeypatch, tmp_path):
     assert commands.run({"action": "time"}).startswith("It's ")
     monkeypatch.setattr(desktop, "battery", lambda: "Battery is at 80%, charging.")
     assert commands.run({"action": "battery"}) == "Battery is at 80%, charging."
+
+
+def test_press_a_key_by_voice():
+    cases = {"press d": "d", "Press the letter D.": "d", "hit enter": "enter", "press control shift t": "ctrl+shift+t",
+             "press ctrl plus s": "ctrl+s", "press the space bar": "space", "press alt tab": "alt+tab", "press f5": "f5"}
+    for said, keys in cases.items():
+        assert commands.parse(said) == {"action": "press", "keys": keys}, said
+    assert commands.parse("press the play button on the website") is None      # not keys: the model handles it

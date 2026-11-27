@@ -181,3 +181,8 @@ def test_speech_not_meant_for_jarvis_goes_to_a_file_not_the_chat(tmp_path, monke
     shown = []
     voice.Voice.chatter(type("V", (), {"log": shown.append})(), "(not for me: 'la la')")
     assert shown == [] and "not for me: 'la la'" in (tmp_path / "voice-chatter.log").read_text(encoding="utf-8")
+
+
+def test_the_mic_score_counts_the_words_heard_in_order():
+    assert voice.word_match("Jarvis, play next song and open the Downloads folder.") == 1.0
+    assert voice.word_match("jarvis play next song") < 0.5

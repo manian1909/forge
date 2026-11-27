@@ -445,7 +445,57 @@ def mic_test(device=None, seconds=5, out=print):
         out("  RESULT: very quiet. It will work (jarvis levels it up) but raise the input volume in Sound settings if it misses words.")
     else:
         out("  RESULT: I can hear you.")
+    if peak >= 5:
+        mic_score(device, out)
     return peak >= 5
+
+
+TEST_LINE = "Jarvis play next song and open the downloads folder"      # no numbers: Whisper writes "forty" as 40
+
+
+def word_match(said, expected=TEST_LINE):
+    """Share of the expected words that were heard, in order (1.0 = every word)."""
+    import difflib
+    a, b = re.findall(r"[a-z0-9]+", said.lower()), re.findall(r"[a-z0-9]+", expected.lower())
+    return sum(m.size for m in difflib.SequenceMatcher(None, a, b).get_matching_blocks()) / max(1, len(b))
+
+
+def mic_score(device=None, out=print):
+    """A number to compare microphones by: background noise, how far your voice stands above it, and how many words of a
+    fixed sentence the same Whisper model jarvis uses gets right."""
+    mic = Mic(device)
+    mic.start()
+    out("  scoring: stay quiet for 2 seconds...")
+    quiet, end = [], time.time() + 2
+    while time.time() < end:
+        c = mic.read(1.0)
+        quiet += [c] if c is not None else []
+    out(f'  now say, at your normal voice and distance: "{TEST_LINE}"')
+    mic.flush()
+    ep, chunks = Endpointer(float(np.percentile([rms_of(c) for c in quiet], 30)) if quiet else 30.0, start_timeout_s=8), []
+    while True:
+        c = mic.read(2.0)
+        if c is None:
+            break
+        chunks.append(c)
+        if ep.feed(c):
+            break
+    mic.stop()
+    if not chunks or not quiet:
+        out("  no speech recorded; run it again")
+        return None
+    noise = float(np.sqrt(np.mean(np.concatenate(quiet).astype(np.float64) ** 2))) or 1.0
+    levels = sorted(rms_of(c) for c in chunks)
+    voice_lvl = levels[int(len(levels) * 0.9)]                     # the loud part of what you said
+    snr = 20 * np.log10(max(voice_lvl, 1.0) / noise)
+    heard = Transcriber("small.en").run(np.concatenate(chunks))
+    text = " ".join(s["text"].strip() for s in heard).strip()
+    match = word_match(text)
+    out(f"  background noise: {noise:.0f}   your voice: {voice_lvl:.0f}   voice above noise: {snr:.1f} dB")
+    out(f"  heard: {text!r}")
+    out(f"  words right: {match:.0%}   ({'great' if snr >= 25 and match >= 0.9 else 'ok' if snr >= 15 and match >= 0.75 else 'poor'};"
+        f" over 25 dB and 90% is great)")
+    return {"noise": noise, "voice": voice_lvl, "snr_db": round(float(snr), 1), "words_right": round(match, 2), "heard": text}
 
 
 # ------------------------------------------------------------------------------------------- the listener
