@@ -4,6 +4,7 @@ so the pages the model got wrong (its failures) are taught with the correction. 
 
     python scripts/export_research_judge.py      -> data/out/research_judge.jsonl (build_dataset mixes it in)"""
 import glob
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -42,12 +43,28 @@ def rows():
                     "relevant": True, "title": it["title"], "kind": "paper", "what": first_sentences(it["body"]),
                     "relation": f"It addresses the same goal as {t['name']}: {first_sentences(t['summary'], 1)}"}
             else:
-                reply = {"relevant": False, "title": it["title"], "kind": "paper", "what": "", "relation": ""}
-            out.append({"id": f"rj-{abs(hash(ask)) % 10**12}", "category": "research_judge",
+                reply = {"relevant": False, "title": it["title"], "kind": "paper", "what": first_sentences(it["body"]),
+                         "relation": f"It does not help the goal of {t['name']}; it is about another field or purpose."}
+            reply = {k: reply.get(k, "") for k in research.PAGE_SCHEMA["required"]}     # the schema's order: verdict last
+            out.append({"id": "rj-" + hashlib.sha1(ask.encode()).hexdigest()[:12], "category": "research_judge",
                         "failure_fixed": bool(it.get("old")) != bool(it["label"]),
                         "messages": [{"role": "system", "content": research.PAGE_SYSTEM}, {"role": "user", "content": ask},
                                      {"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)}]})
-    return out
+    plans = Path(forge_home()) / "research" / "plan_failures.jsonl"     # the model gave no usable new searches
+    for line in (plans.read_text(encoding="utf-8").splitlines() if plans.exists() else []):
+        try:
+            j = json.loads(line)
+        except ValueError:
+            continue
+        if len(j.get("made") or []) < 3:
+            continue
+        name, _, summary = j["user"].split("\n\n")[0].partition(": ")
+        reply = {"name": name, "summary": summary, "queries": j["made"]}
+        out.append({"id": "rp-" + hashlib.sha1(j["user"].encode()).hexdigest()[:12], "category": "research_plan",
+                    "failure_fixed": True,
+                    "messages": [{"role": "system", "content": j["system"]}, {"role": "user", "content": j["user"]},
+                                 {"role": "assistant", "content": json.dumps(reply, ensure_ascii=False)}]})
+    return list({r["id"]: r for r in out}.values())     # one row per distinct request
 
 
 if __name__ == "__main__":

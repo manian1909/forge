@@ -43,15 +43,16 @@ PLAN_SYSTEM = ("You prepare a web research. Read the text and give JSON: name (t
                "(what it is and what it tries to do, in 2 sentences), queries (5 different web searches of 3 to 6 plain words each "
                "that would find existing tools, research papers and open-source projects doing the same thing). Every query "
                "describes the WHOLE idea in general words, not one part of it, and never uses the project's own name.")
-PAGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["relevant", "title", "kind", "what", "relation"],
-               "properties": {"relevant": {"type": "boolean"}, "title": STR, "kind": STR, "what": STR, "relation": STR}}
-PAGE_SYSTEM = ("You judge ONE web page for a research about a project. Give JSON: relevant (true only if the page is about a tool, "
-               "paper, product or open-source project that directly helps the project's own goal; false when it only uses the same "
-               "kind of technology for another field or purpose (finance, medicine, a language, robots, images, training "
-               "instead of running), for general overviews of the whole field, unrelated pages, shops, login pages and bare "
-               "lists of links), title (the name of the thing on the page), kind ('tool', 'paper', "
-               "'open-source project', 'article' or 'other'), what (what it is and does, 2 sentences, only from the page), relation "
-               "(how it is like the project and how it differs, 1 or 2 sentences). Use only what the page says. Never invent.")
+# The verdict comes last, so the model has written down what the page is and how it relates before it decides.
+PAGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["title", "kind", "what", "relation", "relevant"],
+               "properties": {"title": STR, "kind": STR, "what": STR, "relation": STR, "relevant": {"type": "boolean"}}}
+PAGE_SYSTEM = ("You judge ONE web page for a research about a project. Give JSON: title (the name of the thing on the page), "
+               "kind ('tool', 'paper', 'open-source project', 'article' or 'other'), what (what it is and does, 2 sentences, only "
+               "from the page), relation (how it is like the project and how it differs, 1 or 2 sentences), and last relevant "
+               "(true only if the page is about a tool, paper, product, survey or open-source project that directly helps the "
+               "project's own goal; false when it only uses the same kind of technology for another field or purpose (finance, "
+               "medicine, one language, robots, images, training instead of running), and for unrelated pages, shops, login "
+               "pages and bare lists of links). Use only what the page says. Never invent.")
 
 
 def applies(prompt):
@@ -290,8 +291,10 @@ PAPER_ANGLES = ("survey", "efficient inference", "benchmark evaluation", "low re
 def more_queries(plan, topic, kind="web", kept=()):
     """New searches from the model; when its answer is unusable (often, for the 8B), code-made angles not run yet,
     then searches seeded by what was kept ("X alternatives"), so a repeating job never runs out of searches."""
-    got = _queries(_form(plan, f"{topic['name']}: {topic['summary']}\n\nThese searches were already run, so give 5 different "
-                               f"ones (other angles, other words): {'; '.join(topic['used'][-15:])}"), topic["used"])
+    ask = (f"{topic['name']}: {topic['summary']}\n\nThese searches were already run, so give 5 different "
+           f"ones (other angles, other words): {'; '.join(topic['used'][-15:])}")
+    data = _form(plan, ask)
+    got = _queries(data, topic["used"])
     if got:
         return got
     words = " ".join(topic.get("summary", "").split()[:6]) or topic["name"]
@@ -300,17 +303,19 @@ def more_queries(plan, topic, kind="web", kept=()):
     for title in kept:
         name = " ".join(title.split(" (")[0].split(":")[0].split()[:8])
         made += [name] if kind == "paper" else [f"open source alternatives to {name}", f"projects similar to {name}"]
-    return _queries({"queries": made}, topic["used"])[:5]
+    made = _queries({"queries": made}, topic["used"])[:5]
+    log_judgment(ask, data, PLAN_SYSTEM, "plan_failures.jsonl", made=made)      # the model's failure and what code did instead
+    return made
 
 
-def log_judgment(ask, data):
-    """Every verdict, for training (scripts/export_research_judge.py turns them, with corrections, into rows)."""
+def log_judgment(ask, data, system=None, name="judgments.jsonl", **extra):
+    """Every verdict (and every failed search plan), for training: scripts/export_research_judge.py turns them into rows."""
     try:
         from .session import forge_home
-        p = Path(forge_home()) / "research" / "judgments.jsonl"
+        p = Path(forge_home()) / "research" / name
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"system": PAGE_SYSTEM, "user": ask, "reply": data}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"system": system or PAGE_SYSTEM, "user": ask, "reply": data, **extra}, ensure_ascii=False) + "\n")
     except OSError:
         pass                # a log that cannot be written never stops the research
 

@@ -321,7 +321,8 @@ def test_one_arxiv_paper_is_one_address():
     assert research.norm_url("https://www.x.org/a/") == "x.org/a"
 
 
-def test_new_search_ideas_come_from_code_when_the_model_gives_none():
+def test_new_search_ideas_come_from_code_when_the_model_gives_none(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
     t = {"name": "Personal AI Assistant", "summary": "a local jarvis", "used": ["Personal AI Assistant github repo"]}
     got = research.more_queries(lambda text: "not json", t)
     assert len(got) == 5 and "Personal AI Assistant github repo" not in got
@@ -335,8 +336,20 @@ def test_repeating_jobs_take_turns(tmp_path, monkeypatch):
     assert tasks.next_task()["id"] == b["id"]
 
 
-def test_kept_finds_seed_searches_when_the_angles_are_used_up(monkeypatch):
+def test_kept_finds_seed_searches_when_the_angles_are_used_up(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
     monkeypatch.setattr(research, "ANGLES", ())
     t = {"name": "Personal AI Assistant", "summary": "", "used": []}
     got = research.more_queries(lambda text: "{}", t, "web", ["OpenJarvis: a local assistant (A, 2025)"])
     assert got == ["open source alternatives to OpenJarvis", "projects similar to OpenJarvis"]
+
+
+def test_a_failed_search_plan_becomes_a_training_row(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))
+    research.more_queries(lambda text: "not json", {"name": "Personal AI Assistant", "summary": "a local jarvis", "used": []})
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ex", "scripts/export_research_judge.py")
+    ex = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ex)
+    plan = [r for r in ex.rows() if r["category"] == "research_plan"]
+    assert len(plan) == 1 and len(json.loads(plan[0]["messages"][2]["content"])["queries"]) == 5
