@@ -16,7 +16,7 @@ No cloud subscription, no data leaving the machine unless a tool you asked for n
 | Speed | about 9 tok/s generation, 8k context, flash attention + q8_0 KV cache |
 | Reliability | **98.0%** on a 1,665-case stress bench (forge3; 85.4% with no help from the agent's safety nets) |
 | Tools | 29 tools the model can call |
-| Code | about 18,000 lines of Python, 441 test functions in 48 test files, 270+ commits |
+| Code | about 18,000 lines of Python, 743 tests (742 pass; one timing-flaky voice test), 280+ commits |
 | Ways in | voice ("Jarvis, ..."), terminal (`jarvis`), WhatsApp from the phone, Google Tasks, scheduled routines |
 
 ## Services and what each one does
@@ -96,7 +96,9 @@ No cloud subscription, no data leaving the machine unless a tool you asked for n
   whether it turns up as abs, html, pdf or DOI. Full-text search (FTS5, bm25) ranks what to read next.
 - **The model only judges**: one small JSON form per page or abstract ("is this close, what is it, how does it relate").
 - **It never runs dry**: when the model has no new search ideas, code makes new angles (web-style for the web,
-  paper-style for papers), and links named in a kept page are followed.
+  paper-style for papers), then searches seeded by what was kept ("open source alternatives to OpenJarvis"), and
+  links named in a kept page are followed.
+- **Cheap filter first**: a paper sharing under 2 words with the topic is set aside by code, with no model call.
 - **The write-up** (Markdown or Word): what was read and judged close, then every other find, best match first.
 - Measured on a real 7-hour run (running LLMs faster on a 4 GB GPU): **7,418 unique items collected, 448 read,
   265 kept**, mostly real papers (speculative decoding, quantization, offloading, edge LLMs). See the research judge
@@ -134,7 +136,23 @@ lines are cut by code.
 | Stress bench, 1,665 generated cases, real agent, stand-in tools (`python -m bench.stress`) | forge3 **98.0%**, forge-open 87.0% |
 | Outcome bench, 76 real tasks graded by result (`bench/`) | Forge 88%, same as stock qwen3:8b |
 | Held-out set, never tuned on | 88% (30/34) |
-| Research judge, 80 hand-labelled abstracts (`python -m bench.research_judge`) | see `bench/research/runs.jsonl` |
+| Research judge, 80 hand-labelled abstracts (`python -m bench.research_judge`) | precision 71.7% to **80.0%**, recall 97.1% to **94.1%**, 27 s to **12 s** per item (see below) |
+
+### How the research judge was tuned (2026-11-27, every version measured on the same 80 labelled abstracts)
+
+| Version | Change | Precision | Recall | s/item |
+|---|---|---|---|---|
+| v1 | original prompt | 71.7% | 97.1% | 27.2 |
+| v2 | stricter: other fields, broad overviews are a no | 76.3% | 85.3% | 21.2 |
+| v3 | verdict written last, after "what" and "how it relates" | 43.6% | 100% | 20.7 |
+| v4 | verdict first again, surveys allowed | 73.3% | 97.1% | 23.9 |
+| **v5** | **v4 + code skips papers sharing under 2 words with the topic** | **80.0%** | **94.1%** | **12.2** |
+| v6 | v5 + "would someone doing exactly this use it?" | 86.7% | 76.5% | 11.4 |
+
+v5 is in use: the best balance, and half the model time. Lessons: an 8B talks itself into "relevant" once it has
+written how a page relates; a direct yes/no question makes it drop good papers; a cheap code filter beats prompt
+wording. All 80 labels (13 of them the model's earlier mistakes, with the right answer) and every failed search plan
+are exported as training rows (`data/out/research_judge.jsonl`), so the next Forge learns the judgement itself.
 
 ## Run it
 
