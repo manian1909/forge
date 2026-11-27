@@ -46,8 +46,10 @@ PLAN_SYSTEM = ("You prepare a web research. Read the text and give JSON: name (t
 PAGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["relevant", "title", "kind", "what", "relation"],
                "properties": {"relevant": {"type": "boolean"}, "title": STR, "kind": STR, "what": STR, "relation": STR}}
 PAGE_SYSTEM = ("You judge ONE web page for a research about a project. Give JSON: relevant (true only if the page is about a tool, "
-               "paper, product or open-source project that does something close to the project; false for unrelated pages, shops, "
-               "login pages and bare lists of links), title (the name of the thing on the page), kind ('tool', 'paper', "
+               "paper, product or open-source project that directly helps the project's own goal; false when it only uses the same "
+               "kind of technology for another field or purpose (finance, medicine, a language, robots, images, training "
+               "instead of running), for general overviews of the whole field, unrelated pages, shops, login pages and bare "
+               "lists of links), title (the name of the thing on the page), kind ('tool', 'paper', "
                "'open-source project', 'article' or 'other'), what (what it is and does, 2 sentences, only from the page), relation "
                "(how it is like the project and how it differs, 1 or 2 sentences). Use only what the page says. Never invent.")
 
@@ -281,7 +283,11 @@ ANGLES = ("github repo", "open source project", "survey paper", "tutorial", "ben
           "case study", "limitations and problems", "awesome list", "blog post", "hacker news", "youtube walkthrough")
 
 
-def more_queries(plan, topic):
+PAPER_ANGLES = ("survey", "efficient inference", "benchmark evaluation", "low resource", "empirical study", "framework",
+                "consumer hardware", "memory efficient", "acceleration", "comparison of methods")
+
+
+def more_queries(plan, topic, kind="web"):
     """New searches from the model; when its answer is unusable (often, for the 8B), code-made angles not run yet,
     so a repeating job never stops just because the model ran out of ideas."""
     got = _queries(_form(plan, f"{topic['name']}: {topic['summary']}\n\nThese searches were already run, so give 5 different "
@@ -289,12 +295,27 @@ def more_queries(plan, topic):
     if got:
         return got
     words = " ".join(topic.get("summary", "").split()[:6]) or topic["name"]
-    return _queries({"queries": [f"{base} {a}" for a in ANGLES for base in (topic["name"], words)]}, topic["used"])[:5]
+    angles = PAPER_ANGLES if kind == "paper" else ANGLES      # "reddit" or "python library" in a paper search finds unrelated papers
+    return _queries({"queries": [f"{base} {a}" for a in angles for base in (topic["name"], words)]}, topic["used"])[:5]
+
+
+def log_judgment(ask, data):
+    """Every verdict, for training (scripts/export_research_judge.py turns them, with corrections, into rows)."""
+    try:
+        from .session import forge_home
+        p = Path(forge_home()) / "research" / "judgments.jsonl"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"system": PAGE_SYSTEM, "user": ask, "reply": data}, ensure_ascii=False) + "\n")
+    except OSError:
+        pass                # a log that cannot be written never stops the research
 
 
 def judge_page(judge, topic, url, page):
     """The finding for one page, or None when the model says it is not relevant (or did not answer in the form)."""
-    data = _form(judge, f"PROJECT: {topic['name']}\n{topic['summary']}\n\nPAGE ({url}):\n{page[:3000]}")
+    ask = f"PROJECT: {topic['name']}\n{topic['summary']}\n\nPAGE ({url}):\n{page[:3000]}"
+    data = _form(judge, ask)
+    log_judgment(ask, data)
     if data.get("relevant") is not True or not str(data.get("what") or "").strip():
         return None
     return {"topic": topic["name"], "url": url, "title": str(data.get("title") or url).strip()[:120],
@@ -407,7 +428,7 @@ def run_round(task, results_dir, log, llm=None, between=lambda: None, search=Non
             between()
             if not queue and not asked:
                 asked = True
-                queue += [q for q in more_queries(plan, t) if q not in queue]
+                queue += [q for q in more_queries(plan, t, kind) if q not in queue]
             if not queue:
                 log(f"no new {kind} search ideas for {t['name']} this round")
                 break
