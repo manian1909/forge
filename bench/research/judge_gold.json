@@ -1,0 +1,488 @@
+{
+"topic": {
+"name": "FastLLM",
+"summary": "Running larger LLMs faster on a 4 GB VRAM laptop GPU like the RTX 3050: quantization, offloading, speculative decoding and small fast models, for a local personal assistant."
+},
+"items": [
+{
+"title": "InstInfer: In-Storage Attention Offloading for Cost-Effective Long-Context LLM Inference",
+"body": "The widespread of Large Language Models (LLMs) marks a significant milestone in generative AI. Nevertheless, the increasing context length and batch size in offline LLM inference escalate the memory requirement of the key-value (KV) cache, which imposes a huge",
+"label": true,
+"old": true
+},
+{
+"title": "Model Merging in LLMs, MLLMs, and Beyond: Methods, Theories, Applications, and Opportunities",
+"body": "Model merging is an efficient empowerment technique in the machine learning community that does not require the collection of raw training data and does not require expensive computation. As model merging becomes increasingly prevalent across various fields, i",
+"label": false,
+"old": true
+},
+{
+"title": "MITRA AI Chatbot Assistant: Using 8-Bit Quantized Large Language Models on Consumer-Grade GPUs",
+"body": "This paper explains the MITRA AI Chatbot Assistant, a locally-hosted AI chatbot designed to run on consumer-grade GPUs, using 8-bit quantized Large Language Models (LLMs). This project also makes use of proprietary cloud-based LLMs like ChatGPT, Gemini, Grok, ",
+"label": true,
+"old": true
+},
+{
+"title": "Rethinking LLMOps for Fraud and AML: Building a Compliance-Grade LLM Serving Stack",
+"body": "Fraud and anti-money-laundering (AML) workloads differ from generic chat because prompts are often prefix-heavy, schema-constrained, evidence-rich, and followed by short structured outputs. This paper presents a workload-aware LLMOps stack for self-hosted open",
+"label": false,
+"old": true
+},
+{
+"title": "A Review on Large Language Models: Architectures, Applications, Taxonomies, Open Issues and Challenges",
+"body": "Large Language Models (LLMs) recently demonstrated extraordinary capability in various natural language processing (NLP) tasks including language translation, text generation, question answering, etc. Moreover, LLMs are new and essential part of computerized l",
+"label": false,
+"old": true
+},
+{
+"title": "How Small Can You Go? Compact Language Models for On-Device Critical Error Detection in Machine Translation",
+"body": "Large Language Models (LLMs) excel at evaluating machine translation (MT), but their scale and cost hinder deployment on edge devices and in privacy-sensitive workflows. We ask: how small can you get while still detecting meaning-altering translation errors? F",
+"label": true,
+"old": true
+},
+{
+"title": "Fast Inference of Mixture-of-Experts Language Models with Offloading",
+"body": "With the widespread adoption of Large Language Models (LLMs), many deep learning practitioners are looking for strategies of running these models more efficiently. One such strategy is to use sparse Mixture-of-Experts (MoE) - a type of model architectures wher",
+"label": true,
+"old": true
+},
+{
+"title": "FreeToken: Efficient Edge-Native MoE Serving with Bandwidth-Adaptive Execution",
+"body": "Frontier open-weight models are increasingly available, but serving them still largely assumes datacenter infrastructure. We present FreeToken, an edge-native MoE serving system that treats a personal machine not as a small GPU, but as a unified, elastic infer",
+"label": true,
+"old": true
+},
+{
+"title": "A Survey on Large Language Model Acceleration based on KV Cache Management",
+"body": "Large Language Models (LLMs) have revolutionized a wide range of domains such as natural language processing, computer vision, and multi-modal tasks due to their ability to comprehend context and perform logical reasoning. However, the computational and memory",
+"label": true,
+"old": true
+},
+{
+"title": "FlatQuant: Flatness Matters for LLM Quantization",
+"body": "Recently, quantization has been widely used for the compression and acceleration of large language models (LLMs). Due to the outliers in LLMs, it is crucial to flatten weights and activations to minimize quantization error with equally spaced quantization poin",
+"label": true,
+"old": true
+},
+{
+"title": "Speculate Deep and Accurate: Lossless and Training-Free Acceleration for Offloaded LLMs via Substitute Speculative Decoding",
+"body": "The immense model sizes of large language models (LLMs) challenge deployment on memory-limited consumer GPUs. Although model compression and parameter offloading are common strategies to address memory limitations, compression can degrade quality, and offloadi",
+"label": true,
+"old": true
+},
+{
+"title": "Towards Efficient Multi-LLM Inference: Characterization and Analysis of LLM Routing and Hierarchical Techniques",
+"body": "Recent progress in Language Models (LMs) has dramatically advanced the field of natural language processing (NLP), excelling at tasks like text generation, summarization, and question answering. However, their inference remains computationally expensive and en",
+"label": false,
+"old": true
+},
+{
+"title": "Web Search-Enhanced Small Language Models: A Case Study for a Kazakh-Centric Language Model",
+"body": "Small language models (SLMs) are valued for their computational efficiency and suitability for edge deployment, but often underperform in localized linguistic and cultural contexts due to their limited parameter size. This study explores integrating real-time ",
+"label": false,
+"old": true
+},
+{
+"title": "A Survey on Collaborating Small and Large Language Models for Performance, Cost-effectiveness, Cloud-edge Privacy, and Trustworthiness",
+"body": "Large language models (LLMs) have achieved remarkable progress across domains and applications but face challenges such as high fine-tuning costs, inference latency, limited edge deployability, and reliability concerns. Small language models (SLMs), with compa",
+"label": true,
+"old": true
+},
+{
+"title": "SEED: Self-Speculative Decoding via Implicit Encoder-Decoder",
+"body": "Self-speculative decoding accelerates large language model (LLM) inference by drafting tokens from the target model itself, but faces a sharp tradeoff between the quality and cost of the draft. Early-exit methods produce drafts cheaply by terminating computati",
+"label": true,
+"old": true
+},
+{
+"title": "Faster and Lighter LLMs: A Survey on Current Challenges and Way Forward",
+"body": "Despite the impressive performance of LLMs, their widespread adoption faces challenges due to substantial computational and memory requirements during inference. Recent advancements in model compression and system-level optimization methods aim to enhance LLM ",
+"label": true,
+"old": true
+},
+{
+"title": "Speculate in the Right Order: Efficient Self-Speculative Decoding for Autoregressive Image Generation",
+"body": "Self-speculative decoding accelerates autoregressive image generation by leveraging the same model for parallel drafting and sequential verification, without requiring an additional draft model. While existing methods primarily focus on improving drafting and ",
+"label": false,
+"old": true
+},
+{
+"title": "A Comprehensive Survey of Accelerated Generation Techniques in Large Language Models",
+"body": "Despite the crucial importance of accelerating text generation in large language models (LLMs) for efficiently producing content, the sequential nature of this process often leads to high inference latency, posing challenges for real-time applications. Various",
+"label": true,
+"old": true
+},
+{
+"title": "Efficient Training on Multiple Consumer GPUs with RoundPipe",
+"body": "Fine-tuning Large Language Models (LLMs) on consumer-grade GPUs is highly cost-effective, yet constrained by limited GPU memory and slow PCIe interconnects. Pipeline parallelism combined with CPU offloading mitigates these hardware bottlenecks by reducing comm",
+"label": false,
+"old": true
+},
+{
+"title": "Is Multimodal Speculative Decoding Ready for Diffusion-Based Parallel Drafting? A Survey and Empirical Diagnosis",
+"body": "Speculative decoding accelerates autoregressive generation by allowing a lightweight drafter to propose future tokens while a target model verifies them in parallel. Its lossless guarantee has motivated a line of work that pushes the drafter itself toward para",
+"label": true,
+"old": true
+},
+{
+"title": "LLMs on a Budget: System-Level Approaches to Power-Efficient and Scalable Fine-Tuning",
+"body": "Large Language Models (LLMs) have shown remarkable capabilities in various applications, including robotics, telecommunications, and scientific discovery. While much attention has been given to LLM inference and training phases, fine-tuning has received less f",
+"label": false,
+"old": true
+},
+{
+"title": "SpecExec: Massively Parallel Speculative Decoding for Interactive LLM Inference on Consumer Devices",
+"body": "As large language models gain widespread adoption, running them efficiently becomes crucial. Recent works on LLM inference use speculative decoding to achieve extreme speedups. However, most of these works implicitly design their algorithms for high-end datace",
+"label": true,
+"old": true
+},
+{
+"title": "Sub-Billion, Super-Frontier: Small Language Models Rival Zero-Shot Frontier LLMs on General and Literary Relation Extraction",
+"body": "Large language models (LLMs) achieve strong relation extraction (RE), but their computational demands and reliance on proprietary APIs limit deployment in resource-constrained or privacy-sensitive settings. We investigate how far small language models (SLMs) c",
+"label": true,
+"old": true
+},
+{
+"title": "Dovetail: A CPU/GPU Heterogeneous Speculative Decoding for LLM inference",
+"body": "With the continuous advancement in the performance of large language models (LLMs), their demand for computational resources and memory has significantly increased, which poses major challenges for efficient inference on consumer-grade devices and legacy serve",
+"label": true,
+"old": true
+},
+{
+"title": "Self-Speculative Decoding for On-device MoE Acceleration",
+"body": "The sparse mixture-of-experts (MoE) architecture is a promising backbone of foundation models for a wide range of applications in edge. However, deploying them locally presents a significant challenge to memory-constrained GPUs. Previous techniques utilize CPU",
+"label": true,
+"old": true
+},
+{
+"title": "On-Device Small Language Model Inference Acceleration for Real-Time Robotics: A Survey",
+"body": "Small language models (SLMs) and on-device large language model (LLM) deployments are rapidly becoming key enablers of natural language interaction, high-level decision making, and semantic perception in robotics. Unlike datacenter-scale models, robotic deploy",
+"label": true,
+"old": true
+},
+{
+"title": "Democratizing LLMs: An Exploration of Cost-Performance Trade-offs in Self-Refined Open-Source Models",
+"body": "The dominance of proprietary LLMs has led to restricted access and raised information privacy concerns. The SoTA open-source alternatives are crucial for information-sensitive and high-volume applications but often lag behind in performance. To address this ga",
+"label": true,
+"old": true
+},
+{
+"title": "The Synergy of Speculative Decoding and Batching in Serving Large Language Models",
+"body": "Large Language Models (LLMs) like GPT are state-of-the-art text generation models that provide significant assistance in daily routines. However, LLM execution is inherently sequential, since they only produce one token at a time, thus incurring low hardware u",
+"label": true,
+"old": true
+},
+{
+"title": "ShadowNPU: System and Algorithm Co-design for NPU-Centric On-Device LLM Inference",
+"body": "Running LLMs on devices like smartphones has become a key catalyst towards privacy-preserving mobile AI. In state-of-the-art frameworks, the attention operator falls back from the dedicated NPU to the public CPU/GPU due to its sensitivity to quantization. Such",
+"label": true,
+"old": true
+},
+{
+"title": "WiCi: Wireless GPU Computing Infrastructure",
+"body": "LLM inference applications are gaining significant traction. The demand for inference is growing exponentially, and the GPU usage of inference is increasingly surpassing that of training. Due to the mobility penalty, edge-side inference fails to deliver satisf",
+"label": false,
+"old": true
+},
+{
+"title": "RAG-Assisted Small Language Models for Domain-Level Reasoning",
+"body": "The increasing demand for generative AI solutions has made privacy, efficiency, and reliability crucial requirements, especially in sensitive industries where incorrect or unverified outputs can lead to major risks. While large-scale models such as GPT-4 deliv",
+"label": false,
+"old": true
+},
+{
+"title": "KVTuner: Sensitivity-Aware Layer-wise Mixed Precision KV Cache Quantization for Efficient and Nearly Lossless LLM Inference",
+"body": "KV cache quantization can improve Large Language Models (LLMs) inference throughput and latency in long contexts and large batch-size scenarios while preserving LLMs effectiveness. However, current methods have three unsolved issues: overlooking layer-wise sen",
+"label": true,
+"old": true
+},
+{
+"title": "AgentOpt v0.1 Technical Report: Client-Side Optimization for LLM-Based Agent",
+"body": "AI agents are increasingly deployed in real-world applications, including systems such as Manus, OpenClaw, and coding agents. Existing research has primarily focused on server-side efficiency, proposing methods such as caching, speculative execution, traffic s",
+"label": false,
+"old": true
+},
+{
+"title": "PipeInfer: Accelerating LLM Inference using Asynchronous Pipelined Speculation",
+"body": "Inference of Large Language Models (LLMs) across computer clusters has become a focal point of research in recent times, with many acceleration techniques taking inspiration from CPU speculative execution. These techniques reduce bottlenecks associated with me",
+"label": true,
+"old": true
+},
+{
+"title": "How Small is Enough? Empirical Evidence of Quantized Small Language Models for Automated Program Repair",
+"body": "Background: Large language models (LLMs) have greatly improved the accuracy of automated program repair (APR) methods. However, LLMs are constrained by high computational resource requirements. Aims: We focus on small language models (SLMs), which perform well",
+"label": true,
+"old": true
+},
+{
+"title": "Assessing small language models for code generation: An empirical study with benchmarks",
+"body": "The recent advancements of Small Language Models (SLMs) have opened new possibilities for efficient code generation. SLMs offer lightweight and cost-effective alternatives to Large Language Models (LLMs), making them attractive for use in resource-constrained ",
+"label": true,
+"old": true
+},
+{
+"title": "On-Device Language Models: A Comprehensive Review",
+"body": "The advent of large language models (LLMs) revolutionized natural language processing applications, and running LLMs on edge devices has become increasingly attractive for reasons including reduced latency, data localization, and personalized user experiences.",
+"label": true,
+"old": true
+},
+{
+"title": "BridgeKV: Large-Model Prefill and Small-Model Decoding for LLM Inference via KV Cache Translation",
+"body": "LLM inference has two phases with different bottlenecks: LLM prefill runs once per request and is compute-intensive. Decoding repeats for every output token and is limited by memory bandwidth. To address the challenges associated with this issue, different sol",
+"label": true,
+"old": true
+},
+{
+"title": "Towards Efficient Large Vision-Language Models: A Comprehensive Survey on Inference Strategies",
+"body": "Although Large Vision Language Models (LVLMs) have demonstrated impressive multimodal reasoning capabilities, their scalability and deployment are constrained by massive computational requirements. In particular, the massive amount of visual tokens from high-r",
+"label": true,
+"old": true
+},
+{
+"title": "The Brain That Goes Quiet: Serving a Large Model's Knowledge at 131 Tokens per Second on an 8 GB Laptop by Removing the Large Model from the Runtime Path",
+"body": "In earlier work I showed that a 35B-class Mixture-of-Experts model can be loaded and executed on a consumer laptop with 8 GB of GPU memory. That result solved a placement problem and immediately exposed a different one: even correctly placed, the large model n",
+"label": true,
+"old": true
+},
+{
+"title": "MobiLlama: Towards Accurate and Lightweight Fully Transparent GPT",
+"body": "\"Bigger the better\"has been the predominant trend in recent Large Language Models (LLMs) development. However, LLMs do not suit well for scenarios that require on-device processing, energy efficiency, low memory footprint, and response efficiency. These requis",
+"label": true,
+"old": true
+},
+{
+"title": "InstAttention: In-Storage Attention Offloading for Cost-Effective Long-Context LLM Inference",
+"body": "The widespread of Large Language Models (LLMs) marks a significant milestone in generative AI. Nevertheless, the increasing context length and batch size in offline LLM inference escalate the memory requirement of the key-value (KV) cache, which imposes a huge",
+"label": true,
+"old": true
+},
+{
+"title": "Self-Speculation for Faster Reasoning Models",
+"body": "Large language models (LLMs) are deployed for increasingly complex tasks involving planning and multi-step decision making, but high-quality performance on these tasks often requires generating long reasoning traces. This is a poor fit for latency-sensitive an",
+"label": true,
+"old": true
+},
+{
+"title": "SwiftSpec: Disaggregated Speculative Decoding and Fused Kernels for Low-Latency LLM Inference",
+"body": "Low-latency, single-request decoding of large language models is critical for interactive systems with tight SLA demands. Prior work reduces latency through speculative decoding (combining a small draft model with a larger target model), but the draft model re",
+"label": true,
+"old": true
+},
+{
+"title": "A rigor-matched audit of periodic-step layer skipping for efficient llm inference: conflayers versus swift, with a supplemental analysis of trained routing alternatives",
+"body": "Layer-skipping methods for efficient LLM inference decide, at some granularity, which transformer layers to execute for a given input. We present a rigor-matched, three-seed audit of two periodic-step, search-based methods that make this decision online at inf",
+"label": false,
+"old": true
+},
+{
+"title": "Measuring Misogyny in Natural Language Generation: Preliminary Results from a Case Study on two Reddit Communities",
+"body": "Generic `toxicity' classifiers continue to be used for evaluating the potential for harm in natural language generation, despite mounting evidence of their shortcomings. We consider the challenge of measuring misogyny in natural language generation, and argue ",
+"label": false,
+"old": false
+},
+{
+"title": "On the Statistical Complexity for Offline and Low-Adaptive Reinforcement Learning with Structures",
+"body": "This article reviews the recent advances on the statistical foundation of reinforcement learning (RL) in the offline and low-adaptive settings. We will start by arguing why offline RL is the appropriate model for almost any real-life ML problems, even if they ",
+"label": false,
+"old": false
+},
+{
+"title": "FairHealth: An Open-Source Python Library for Trustworthy Healthcare AI in Low-Resource Settings",
+"body": "We present FairHealth, an open-source Python library that provides a unified, modular framework for trustworthy machine learning in healthcare applications, with particular focus on low-resource and low-income country (LMIC) settings such as Bangladesh. FairHe",
+"label": false,
+"old": false
+},
+{
+"title": "DESlib: A Dynamic ensemble selection library in Python",
+"body": "DESlib is an open-source python library providing the implementation of several dynamic selection techniques. The library is divided into three modules: (i) \\emph{dcs}, containing the implementation of dynamic classifier selection methods (DCS); (ii) \\emph{des",
+"label": false,
+"old": false
+},
+{
+"title": "SLM-Bench: A Comprehensive Benchmark of Small Language Models on Environmental Impacts--Extended Version",
+"body": "Small Language Models (SLMs) offer computational efficiency and accessibility, yet a systematic evaluation of their performance and environmental impact remains lacking. We introduce SLM-Bench, the first benchmark specifically designed to assess SLMs across mu",
+"label": true,
+"old": false
+},
+{
+"title": "Bootstrapped Transformer for Offline Reinforcement Learning",
+"body": "Offline reinforcement learning (RL) aims at learning policies from previously collected static trajectory data without interacting with the real environment. Recent works provide a novel perspective by viewing offline RL as a generic sequence generation proble",
+"label": false,
+"old": false
+},
+{
+"title": "Python for Smarter Cities: Comparison of Python libraries for static and interactive visualisations of large vector data",
+"body": "Local governments, as part of 'smart city' initiatives and to promote interoperability, are increasingly incorporating open-source software into their data management, analysis, and visualisation workflows. Python, with its concise and natural syntax, presents",
+"label": false,
+"old": false
+},
+{
+"title": "Refactoring architectural smells with large language models: an exploratory study on cyclic dependencies",
+"body": "Architectural smells, e.g., cyclic dependencies (CDs), are widespread in software systems and pose significant challenges to maintainability, reliability and scalability. While tools can automatically detect such smells, refactoring them remains a manual and t",
+"label": false,
+"old": false
+},
+{
+"title": "Artificial intelligence applications in the development of autonomous vehicles: a survey",
+"body": "The advancement of artificial intelligence ( AI ) has truly stimulated the development and deployment of autonomous vehicles ( AVs ) in the transportation industry. Fueled by big data from various sensing devices and advanced computing resources, AI has become",
+"label": false,
+"old": false
+},
+{
+"title": "LIBS2ML: A Library for Scalable Second Order Machine Learning Algorithms",
+"body": "LIBS2ML is a library based on scalable second order learning algorithms for solving large-scale problems, i.e., big data problems in machine learning. LIBS2ML has been developed using MEX files, i.e., C++ with MATLAB/Octave interface to take the advantage of b",
+"label": false,
+"old": false
+},
+{
+"title": "Generating Periodic Grain Boundary Structures: Algorithm and Open-Source Python Library",
+"body": "An algorithm implemented in an open-source python library was developed for building periodic coincidence site lattice (CSL) grain boundary models in a universal fashion. The software framework aims to generate tilt and twist grain boundaries from cubic and te",
+"label": false,
+"old": false
+},
+{
+"title": "PLANETALIGN: A Comprehensive Python Library for Benchmarking Network Alignment",
+"body": "Network alignment (NA) aims to identify node correspondence across different networks and serves as a critical cornerstone behind various downstream multi-network learning tasks. Despite growing research in NA, there lacks a comprehensive library that facilita",
+"label": false,
+"old": false
+},
+{
+"title": "NashOpt - A Python Library for Computing Generalized Nash Equilibria",
+"body": "NashOpt is an open-source Python library for computing and designing generalized Nash equilibria (GNEs) in noncooperative games with shared constraints and real-valued decision variables. The library exploits the joint Karush-Kuhn-Tucker (KKT) conditions of al",
+"label": false,
+"old": false
+},
+{
+"title": "ModelLens: Finding the Best for Your Task from Myriads of Models",
+"body": "The open-source model ecosystem now contains hundreds of thousands of pretrained models, yet picking the best model for a new dataset is increasingly infeasible: new models and unbenchmarked datasets emerge continuously, leaving practitioners with no prior rec",
+"label": false,
+"old": false
+},
+{
+"title": "(Mis)Fitting: A Survey of Scaling Laws",
+"body": "Modern foundation models rely heavily on using scaling laws to guide crucial training decisions. Researchers often extrapolate the optimal architecture and hyper parameters settings from smaller training runs by describing the relationship between, loss, or ta",
+"label": false,
+"old": false
+},
+{
+"title": "A Tutorial on Bayesian Optimization",
+"body": "Bayesian optimization is an approach to optimizing objective functions that take a long time (minutes or hours) to evaluate. It is best-suited for optimization over continuous domains of less than 20 dimensions, and tolerates stochastic noise in function evalu",
+"label": false,
+"old": false
+},
+{
+"title": "Analyzing behavioral trends in community driven discussion platforms like Reddit",
+"body": "The aim of this paper is to present methods to systematically analyze individual and group behavioral patterns observed in community driven discussion platforms like Reddit where users exchange information and views on various topics of current interest. We co",
+"label": false,
+"old": false
+},
+{
+"title": "Polyglot: An Extensible Framework to Benchmark Code Translation with LLMs",
+"body": "Large Language Models (LLMs) show great potential for automating code-related tasks. However, sound assessments are necessary to understand their true capabilities, particularly in code translation, where reliability is crucial. We introduce Polyglot, an autom",
+"label": false,
+"old": false
+},
+{
+"title": "SOAR: A Synthesis Approach for Data Science API Refactoring",
+"body": "With the growth of the open-source data science community, both the number of data science libraries and the number of versions for the same library are increasing rapidly. To match the evolving APIs from those libraries, open-source organizations often have t",
+"label": false,
+"old": false
+},
+{
+"title": "List Sort: A New Approach for Sorting List to Reduce Execution Time",
+"body": "In this paper we are proposing a new sorting algorithm, List Sort algorithm, is based on the dynamic memory allocation. In this research study we have also shown the comparison of various efficient sorting techniques with List sort. Due the dynamic nature of t",
+"label": false,
+"old": false
+},
+{
+"title": "MentaLLaMA: Interpretable Mental Health Analysis on Social Media with Large Language Models",
+"body": "As an integral part of people's daily lives, social media is becoming a rich source for automatic mental health analysis. As traditional discriminative methods bear poor generalization ability and low interpretability, the recent large language models (LLMs) h",
+"label": false,
+"old": false
+},
+{
+"title": "Introducing Cultural Knowledge in Language Models: KazCulture Dataset for Kazakh Culture",
+"body": "Although Large Language Models (LLMs) have achieved significant advances in linguistic fluency, they often suffer from a lack of cultural knowledge associated with low-resource languages. This deficiency could challenge their integration into high-stakes appli",
+"label": false,
+"old": false
+},
+{
+"title": "Robot Learning from Human Videos: A Survey",
+"body": "A critical bottleneck hindering further advancement in embodied AI and robotics is the challenge of scaling robot data. To address this, the field of learning robot manipulation skills from human video data has attracted rapidly growing attention in recent yea",
+"label": false,
+"old": false
+},
+{
+"title": "Remember the Human: A Systematic Review of Ethical Considerations in Reddit Research",
+"body": "Reddit is one of the world's most prominent social media platforms, and also a valuable source of data for internet researchers. However, working with this kind of data also presents novel ethical complications for researchers, including issues around privacy,",
+"label": false,
+"old": false
+},
+{
+"title": "How to benchmark: the Measure-Explain-Test-Improve loop",
+"body": "I would like to share recommendations on how to do performance benchmarks for the purpose of computer science research evaluation. Research in my field (programming language research) often involves performance considerations, but it is typically not the main ",
+"label": false,
+"old": false
+},
+{
+"title": "Characterizing the Structure of Online Conversations Across Reddit",
+"body": "The proliferation of social media platforms has afforded social scientists unprecedented access to vast troves of data on human interactions, facilitating the study of online behavior at an unparalleled scale. These platforms typically structure conversations ",
+"label": false,
+"old": false
+},
+{
+"title": "AWESOME: A General Multiagent Learning Algorithm that Converges in Self-Play and Learns a Best Response Against Stationary Opponents",
+"body": "A satisfactory multiagent learning algorithm should, {\\em at a minimum}, learn to play optimally against stationary opponents and converge to a Nash equilibrium in self-play. The algorithm that has come closest, WoLF-IGA, has been proven to have these two prop",
+"label": false,
+"old": false
+},
+{
+"title": "AutoScientist-Quant: Self-Evolving Coding Agents for Automatic Research in Quantitative Investment",
+"body": "Large language model agents can discover alphas, yet current methods have three weaknesses. The search cannot adapt during the run, automation usually ends at alpha generation while library selection and model choice stay manual, and alpha discovery can read t",
+"label": false,
+"old": false
+},
+{
+"title": "Offline Vision-Language Navigation with Geometric Goal Localization for Outdoor Environments",
+"body": "Foundation-model-based vision-language navigation (VLN) has advanced autonomous robot navigation by enabling robots to interpret natural-language instructions, identify semantic goals, and follow user-specified behavioral rules. However, existing VLN systems r",
+"label": false,
+"old": false
+},
+{
+"title": "Table Question Answering via Adaptive Routing",
+"body": "Table Question Answering (TQA), which aims to answer natural language questions over tabular data, has recently attracted growing interest in the database community. While state-of-the-art (SOTA) methods based on online Large Language Models (LLMs) achieve rem",
+"label": false,
+"old": false
+},
+{
+"title": "Can Local Learning Match Self-Supervised Backpropagation?",
+"body": "While end-to-end self-supervised learning with backpropagation (global BP-SSL) has become central for training modern AI systems, theories of local self-supervised learning (local-SSL) have struggled to build functional representations in deep neural networks.",
+"label": false,
+"old": false
+},
+{
+"title": "SenseFi: A Library and Benchmark on Deep-Learning-Empowered WiFi Human Sensing",
+"body": "WiFi sensing has been evolving rapidly in recent years. Empowered by propagation models and deep learning methods, many challenging applications are realized such as WiFi-based human activity recognition and gesture recognition. However, in contrast to deep le",
+"label": false,
+"old": false
+},
+{
+"title": "Mixture-Models: a one-stop Python Library for Model-based Clustering using various Mixture Models",
+"body": "\\texttt{Mixture-Models} is an open-source Python library for fitting Gaussian Mixture Models (GMM) and their variants, such as Parsimonious GMMs, Mixture of Factor Analyzers, MClust models, Mixture of Student's t distributions, etc. It streamlines the implemen",
+"label": false,
+"old": false
+},
+{
+"title": "Benchmarking and Dissecting the Nvidia Hopper GPU Architecture",
+"body": "Graphics processing units (GPUs) are continually evolving to cater to the computational demands of contemporary general-purpose workloads, particularly those driven by artificial intelligence (AI) utilizing deep learning techniques. A substantial body of studi",
+"label": false,
+"old": false
+},
+{
+"title": "Evaluating Language Models on Cross-Language Code Functional Equivalence",
+"body": "Background: Large Language Models (LLMs) have demonstrated strong performance across a variety of code-understanding tasks, leading many to believe that they can reason about program semantics. However, existing evaluations primarily focus on single-language s",
+"label": false,
+"old": false
+}
+]
+}
