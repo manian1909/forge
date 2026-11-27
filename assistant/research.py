@@ -287,16 +287,20 @@ PAPER_ANGLES = ("survey", "efficient inference", "benchmark evaluation", "low re
                 "consumer hardware", "memory efficient", "acceleration", "comparison of methods")
 
 
-def more_queries(plan, topic, kind="web"):
+def more_queries(plan, topic, kind="web", kept=()):
     """New searches from the model; when its answer is unusable (often, for the 8B), code-made angles not run yet,
-    so a repeating job never stops just because the model ran out of ideas."""
+    then searches seeded by what was kept ("X alternatives"), so a repeating job never runs out of searches."""
     got = _queries(_form(plan, f"{topic['name']}: {topic['summary']}\n\nThese searches were already run, so give 5 different "
                                f"ones (other angles, other words): {'; '.join(topic['used'][-15:])}"), topic["used"])
     if got:
         return got
     words = " ".join(topic.get("summary", "").split()[:6]) or topic["name"]
     angles = PAPER_ANGLES if kind == "paper" else ANGLES      # "reddit" or "python library" in a paper search finds unrelated papers
-    return _queries({"queries": [f"{base} {a}" for a in angles for base in (topic["name"], words)]}, topic["used"])[:5]
+    made = [f"{base} {a}" for a in angles for base in (topic["name"], words)]
+    for title in kept:
+        name = " ".join(title.split(" (")[0].split(":")[0].split()[:8])
+        made += [name] if kind == "paper" else [f"open source alternatives to {name}", f"projects similar to {name}"]
+    return _queries({"queries": made}, topic["used"])[:5]
 
 
 def log_judgment(ask, data):
@@ -428,7 +432,7 @@ def run_round(task, results_dir, log, llm=None, between=lambda: None, search=Non
             between()
             if not queue and not asked:
                 asked = True
-                queue += [q for q in more_queries(plan, t, kind) if q not in queue]
+                queue += [q for q in more_queries(plan, t, kind, [f["title"] for f in r["found"] if f["topic"] == t["name"]][::-1]) if q not in queue]
             if not queue:
                 log(f"no new {kind} search ideas for {t['name']} this round")
                 break

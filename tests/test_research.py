@@ -93,7 +93,7 @@ def test_a_round_reads_the_files_searches_judges_and_writes_the_named_file(tmp_p
     assert searched == ["Crux Finder q1", "Crux Finder q2", "Agent Courtroom q1", "Agent Courtroom q2"]   # every search swept at once
     text = (repo / "research.txt").read_text(encoding="utf-8")                   # the file and folder the request named (a path with a space)
     assert "# Crux Finder" in text and "# Agent Courtroom" in text and text.count("What it is:") == 4
-    monkeypatch.setattr(research, "ANGLES", ())                                  # no code-made searches either
+    monkeypatch.setattr(research, "more_queries", lambda *a, **k: [])            # no new searches of any kind
     assert research.run_round(task, tmp_path / "results", log.append, **_fakes(searched)) == 0          # nothing new is left
     assert len(searched) == 4 and len(task["research"]["found"]) == 4 and task["research"]["dry"] == 1
     saved = tasks.load(task["id"])
@@ -333,3 +333,10 @@ def test_repeating_jobs_take_turns(tmp_path, monkeypatch):
     a["turn_at"] = 100.0
     tasks.save(a)
     assert tasks.next_task()["id"] == b["id"]
+
+
+def test_kept_finds_seed_searches_when_the_angles_are_used_up(monkeypatch):
+    monkeypatch.setattr(research, "ANGLES", ())
+    t = {"name": "Personal AI Assistant", "summary": "", "used": []}
+    got = research.more_queries(lambda text: "{}", t, "web", ["OpenJarvis: a local assistant (A, 2025)"])
+    assert got == ["open source alternatives to OpenJarvis", "projects similar to OpenJarvis"]
