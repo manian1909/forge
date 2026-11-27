@@ -71,3 +71,8 @@ data/out/persona*.jsonl
 data/out/verified*.jsonl
 testing.md
 data/out/forge3-data/
+
+# University cluster (the cluster) training rounds: private
+cluster/
+scripts/train_round.py
+tests/test_ada_loop.py
