@@ -245,6 +245,13 @@ def main():
     for _ in range(a.verified_repeat):
         rows.extend(ours(r) for r in verified)
 
+    # research-judge verdicts, the model's failures taught with the right answer (scripts/export_research_judge.py)
+    rj_path = OUT / "research_judge.jsonl"
+    rj = [json.loads(line) for line in rj_path.read_text(encoding="utf-8").splitlines() if line.strip()] if rj_path.exists() else []
+    print(f"{'research':<12} {len(rj):>6} x3")
+    for _ in range(3):
+        rows.extend(ours(r) for r in rj)
+
     # persona and edgy answers kept by code checks (data/generate_persona.py)
     persona_path = OUT / "persona.jsonl"
     persona = []
