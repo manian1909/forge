@@ -143,3 +143,10 @@ def test_press_a_key_by_voice():
     for said, keys in cases.items():
         assert commands.parse(said) == {"action": "press", "keys": keys}, said
     assert commands.parse("press the play button on the website") is None      # not keys: the model handles it
+
+
+def test_two_quick_commands_joined_by_and_run_both():
+    got = commands.parse("Play next song and open the Downloads folder.")
+    assert got == {"action": "steps", "steps": [{"action": "next"}, {"action": "open_folder", "path": "downloads"}]}
+    assert commands.parse("play tom and jerry")["action"] == "play"              # a name with "and" stays one song
+    assert commands.parse("pause the music and tell me a joke") is None          # a part the quick path cannot do: the model

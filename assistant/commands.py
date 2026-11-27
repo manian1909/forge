@@ -9,6 +9,7 @@ the matching is tolerant: "vol" for "volume", number words, filler words, "pleas
 """
 
 import re
+import time
 
 from . import media
 
@@ -120,6 +121,7 @@ MULTI_STEP = re.compile(r"\b(?:and then|after that|after this|afterwards|followe
                         r"\bthen (?:lock|play|open|send|shut|restart|sign|start|turn|mute|put|set|pause|skip)\b")
 
 
+STEP_SPLIT = re.compile(r"\s*(?:,?\s*\band then\b|,?\s*\bafter that\b|,?\s*\bthen\b|,?\s*\band\b|[,;.](?=\s+\w))\s*", re.I)
 PRESS_RE = re.compile(r"^(?:please\s+)?(?:press|hit|tap|push)\s+(?:the\s+)?(?:letter\s+)?(.+?)(?:\s+(?:key|button|keys))?(?:\s+please)?$")
 KEY_WORDS = {"control": "ctrl", "ctl": "ctrl", "escape": "esc", "return": "enter", "windows": "win", "spacebar": "space", "space bar": "space",
              "delete": "delete", "backspace": "backspace", "page down": "pagedown", "page up": "pageup",
@@ -156,6 +158,11 @@ def parse(text):
     t = normalise(text)
     if not t:
         return None
+    parts = [p.strip() for p in STEP_SPLIT.split(text) if p and p.strip(" ,.")]
+    if len(parts) > 1:              # "play X and open downloads": every part a known command -> all of them, in order
+        steps = [parse(p) for p in parts]
+        if all(steps) and not any(s["action"] in ("steps", "power") for s in steps):     # power keeps its own rules
+            return {"action": "steps", "steps": steps}
     if MULTI_STEP.search(t):        # several steps in order go to the model; the one command inside would skip the rest
         return None
     keys = press_keys_of(t)
@@ -276,6 +283,12 @@ def _folder_spec(rest):
 def run(cmd, toolbox=None):
     """Do a parsed command; returns a short sentence to show or say."""
     action = cmd["action"]
+    if action == "steps":
+        out = []
+        for step in cmd["steps"]:
+            out.append(run(step, toolbox))
+            time.sleep(0.8) if step["action"] in ("play", "open_app", "open_folder", "open_url") else None   # let the window come up
+        return " ".join(out)
     if action == "press":
         from . import pc
         return pc.press_keys(cmd["keys"])

@@ -81,6 +81,11 @@ def correct(text, names=None):
     if not m:
         return text
     obj = m.group("obj")
+    from .commands import STEP_SPLIT
+    first = STEP_SPLIT.split(obj, 1)
+    if len(first) > 1:              # "play X and open Y": only X is a name; the rest is another command, left as said
+        rest = obj[len(first[0]):]
+        return correct(f"{m.group('verb')}{first[0]}", names).rstrip() + rest + (m.group("tail") or "")
     names = names if names is not None else known()
     if any(obj.lower() == n.lower() for n in names):
         return text
