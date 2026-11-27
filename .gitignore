@@ -76,3 +76,17 @@ data/out/forge3-data/
 cluster/
 scripts/train_round.py
 tests/test_ada_loop.py
+
+# Owner-only: not for the public repo
+assistant/prompts_local.py
+data/out/agentic.jsonl
+data/out/tasks.jsonl
+kaggle/abliterate.py
+tests/test_abliterate.py
+data/persona_prompts.py
+data/generate_persona.py
+data/refusal_prompts.py
+bench/refusal_check.py
+tests/test_persona_prompts.py
+FORGE3_STEPS.md
+docs/reports

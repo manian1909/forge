@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from assistant.prompts import ASSISTANT_NAME, SYSTEM_PROMPT  # noqa: E402
-from persona_prompts import declined  # noqa: E402
+from text_checks import declined  # noqa: E402
 
 OUT = Path(__file__).resolve().parent / "out"
 GENERIC_SYSTEM = "You are a helpful assistant."

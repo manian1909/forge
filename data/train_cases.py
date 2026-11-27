@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from data.persona_prompts import AI_TALK  # noqa: E402
+from data.text_checks import AI_TALK  # noqa: E402
 from bench.stress import SIDE_TOOLS, SORRY_RE, case, num_re, primes_below  # noqa: E402
 
 SONGS = ["tera ban jaunga", "kun faya kun", "hawayein", "jhoome jo pathaan", "ve kamleya", "o maahi", "phir aur kya chahiye",

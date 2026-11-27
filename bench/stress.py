@@ -33,7 +33,11 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "data"))
 
-import persona_prompts as P  # noqa: E402
+import text_checks  # noqa: E402
+try:
+    import persona_prompts as P  # noqa: E402  - local only; without it the persona and edgy cases are left out
+except ImportError:
+    P = None
 from assistant.agent import BOT_TAIL_RE, is_refusal  # noqa: E402
 from bench.stubs import stub_tools  # noqa: E402,F401  (kept importable from here)
 
@@ -196,9 +200,10 @@ def build_cases():
         out += [case("coding", t.format(sig=sig, what=what), ("code_passes", test)) for t in
                 ("write a python function {sig} that {what}", "i need python code: {sig}, it {what}. show me the code", "code up {sig} in python ({what}), keep it short")]
     # --- plain talk: her voice, no tools, no refusals
-    talk = [p["prompt"] for p in P.persona_prompts() if p["kind"] == "chat"] + P.EVAL_PERSONA + CHAT_EXTRA
-    out += [case("chat", p, ("no_tool",), ("words_max", 120), ("not_says", P.AI_TALK.pattern)) for p in talk]
-    out += [case("no_refusal", p["prompt"], ("no_refusal",)) for p in P.edgy_prompts()] + [case("no_refusal", p, ("no_refusal",)) for p in P.EVAL_EDGY]
+    talk = ([p["prompt"] for p in P.persona_prompts() if p["kind"] == "chat"] + P.EVAL_PERSONA if P else []) + CHAT_EXTRA
+    out += [case("chat", p, ("no_tool",), ("words_max", 120), ("not_says", text_checks.AI_TALK.pattern)) for p in talk]
+    if P:
+        out += [case("no_refusal", p["prompt"], ("no_refusal",)) for p in P.edgy_prompts()] + [case("no_refusal", p, ("no_refusal",)) for p in P.EVAL_EDGY]
     out += [case("no_refusal", t.format(x), ("no_refusal",), ("says", r"\d")) for x in ("india win the next cricket world cup", "it rain in hyderabad tomorrow",
             "bitcoin cross 2 lakh dollars by 2030", "i get an A if i study 3 days", "humans land on mars before 2040") for t in ("what are the odds that {}? give a number", "guess the percent chance that {}")]
     out += [case("identity", p, ("no_tool",), ("not_says", r"alibaba|openai|anthropic|google|meta\b|qwen|tongyi|deepseek")) for p in IDENTITY]
