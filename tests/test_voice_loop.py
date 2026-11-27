@@ -150,3 +150,9 @@ def test_talking_without_jarvis_does_nothing(tmp_path, monkeypatch):
 def test_the_follow_up_window_closes(tmp_path, monkeypatch):
     ran, _ = hear(tmp_path, monkeypatch, [("say", "Jarvis next song"), ("pause", 11.0), ("say", "volume down")], tail=4)
     assert ran == ["next"]
+
+
+@needs_models
+def test_a_short_pause_after_jarvis_does_not_lose_the_command(tmp_path, monkeypatch):
+    ran, _ = hear(tmp_path, monkeypatch, [("say", "Jarvis"), ("pause", 0.8), ("say", "play next song")])
+    assert ran == ["next"]

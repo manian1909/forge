@@ -521,7 +521,7 @@ class Voice:
     # ----- listening for one thing (after a beep, or a yes/no)
     def record(self, start_timeout=5.0):
         """Record one spoken command (stops when you stop talking). Returns int16 audio or None."""
-        ep = Endpointer(self.floor, start_timeout_s=start_timeout, level=self.det.peak or None)
+        ep = Endpointer(self.floor, start_timeout_s=start_timeout, level=self.det.peak or getattr(self, "last_peak", 0) or None)
         chunks = []
         while not self.stop.is_set():
             c = self.mic.read(2.0)
@@ -607,7 +607,12 @@ class Voice:
         self.follow_any = reply.llm
 
     def prompt_mode(self):
-        """You said only "Jarvis": beep and wait for the command."""
+        """You said only "Jarvis": beep and wait for the command. A short pause after the name ("Jarvis, ... play songs")
+        is the usual case, so the words already on their way are taken first, before any beep or flush would drop them."""
+        heard = self.listen(start_timeout=1.5)
+        if heard.ok and (strip_wake(heard.text) if is_wake(heard.text) else heard.text):
+            text = strip_wake(heard.text) if is_wake(heard.text) else heard.text
+            return self.dispatch(text, heard)
         self.log("  yes? (listening for the command)")
         self.chime("listen")
         time.sleep(0.15)
@@ -728,6 +733,7 @@ class Voice:
                         self.det.skip()
                 elif event == "ended":
                     audio, ok, woke = self.det.audio(), self.det.long_enough(), self.woke
+                    self.last_peak = self.det.peak          # how loud you spoke: the follow-up recording is judged by it
                     self.det.reset()
                     self.woke = False
                     if ok:
