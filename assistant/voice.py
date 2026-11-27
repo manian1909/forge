@@ -484,7 +484,7 @@ def mic_score(device=None, out=print):
     if not chunks or not quiet:
         out("  no speech recorded; run it again")
         return None
-    noise = float(np.sqrt(np.mean(np.concatenate(quiet).astype(np.float64) ** 2))) or 1.0
+    noise = max(1.0, float(np.median([rms_of(c) for c in quiet])))      # median: one click or your last word does not count as noise
     levels = sorted(rms_of(c) for c in chunks)
     voice_lvl = levels[int(len(levels) * 0.9)]                     # the loud part of what you said
     snr = 20 * np.log10(max(voice_lvl, 1.0) / noise)
