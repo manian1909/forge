@@ -14,6 +14,11 @@ you> which 3 processes are using the most memory?
 forge> Chrome (1.9 GB), Code (1.1 GB) and Teams (640 MB) are using the most memory.
 ```
 
+**Every service and feature, with measured numbers: [JARVIS_FEATURES.md](JARVIS_FEATURES.md)**. In short: voice
+wake word, WhatsApp requests from the phone, 29 tools on the PC, alarms that call your phone, background jobs that
+survive crashes and step aside for games, research jobs that collect thousands of papers without repeats, and a
+failure diary that becomes the next training round. Forge 3 passes 98.0% of a 1,665-case stress bench.
+
 ## Numbers
 
 | | |
