@@ -17,9 +17,10 @@ def run(model, gold_path, url="http://127.0.0.1:11434/v1"):
     topic = {**gold["topic"], "used": [], "queries": []}
     llm = SimpleNamespace(base_url=url, model=model)
     judge = harvest.llm_ask(llm, research.PAGE_SYSTEM, research.PAGE_SCHEMA, 400)
-    rows, t0 = [], time.time()
+    rows, t0, words = [], time.time(), research.topic_words(topic)
     for it in gold["items"]:
-        got = research.judge_page(judge, topic, "paper", f"{it['title']}\n\n{it['body']}")
+        got = (not research.off_topic(words, {"title": it["title"], "body": it["body"]})        # the code filter, as in a round
+               and research.judge_page(judge, topic, "paper", f"{it['title']}\n\n{it['body']}"))
         rows.append({**it, "got": bool(got)})
     tp = sum(r["got"] and r["label"] for r in rows)
     kept, rel = sum(r["got"] for r in rows), sum(r["label"] for r in rows)

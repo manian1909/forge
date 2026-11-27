@@ -353,3 +353,11 @@ def test_a_failed_search_plan_becomes_a_training_row(tmp_path, monkeypatch):
     spec.loader.exec_module(ex)
     plan = [r for r in ex.rows() if r["category"] == "research_plan"]
     assert len(plan) == 1 and len(json.loads(plan[0]["messages"][2]["content"])["queries"]) == 5
+
+
+def test_a_row_sharing_under_two_topic_words_is_not_sent_to_the_model():
+    t = {"name": "FastLLM", "summary": "running larger llms faster on a small laptop gpu with quantization and offloading"}
+    words = research.topic_words(t)
+    assert research.off_topic(words, {"title": "NashOpt: a Python library for Nash equilibria", "body": "games"})
+    assert not research.off_topic(words, {"title": "Fast LLM quantization", "body": "offloading layers to cpu"})
+    assert not research.off_topic(research.topic_words({"name": "x", "summary": "tiny"}), {"title": "a", "body": "b"})

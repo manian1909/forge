@@ -43,16 +43,16 @@ PLAN_SYSTEM = ("You prepare a web research. Read the text and give JSON: name (t
                "(what it is and what it tries to do, in 2 sentences), queries (5 different web searches of 3 to 6 plain words each "
                "that would find existing tools, research papers and open-source projects doing the same thing). Every query "
                "describes the WHOLE idea in general words, not one part of it, and never uses the project's own name.")
-# The verdict comes last, so the model has written down what the page is and how it relates before it decides.
-PAGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["title", "kind", "what", "relation", "relevant"],
-               "properties": {"title": STR, "kind": STR, "what": STR, "relation": STR, "relevant": {"type": "boolean"}}}
-PAGE_SYSTEM = ("You judge ONE web page for a research about a project. Give JSON: title (the name of the thing on the page), "
-               "kind ('tool', 'paper', 'open-source project', 'article' or 'other'), what (what it is and does, 2 sentences, only "
-               "from the page), relation (how it is like the project and how it differs, 1 or 2 sentences), and last relevant "
-               "(true only if the page is about a tool, paper, product, survey or open-source project that directly helps the "
-               "project's own goal; false when it only uses the same kind of technology for another field or purpose (finance, "
-               "medicine, one language, robots, images, training instead of running), and for unrelated pages, shops, login "
-               "pages and bare lists of links). Use only what the page says. Never invent.")
+# The verdict comes first: measured on bench/research, writing "how it relates" first made the 8B keep 78 of 80 pages.
+PAGE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["relevant", "title", "kind", "what", "relation"],
+               "properties": {"relevant": {"type": "boolean"}, "title": STR, "kind": STR, "what": STR, "relation": STR}}
+PAGE_SYSTEM = ("You judge ONE web page for a research about a project. Give JSON: relevant (true only if the page is about a tool, "
+               "paper, product, survey or open-source project that directly helps the project's own goal; false when it only "
+               "uses the same kind of technology for another field or purpose (finance, medicine, one language, robots, images, "
+               "training instead of running), and for unrelated pages, shops, login pages and bare lists of links), title (the "
+               "name of the thing on the page), kind ('tool', 'paper', 'open-source project', 'article' or 'other'), what (what "
+               "it is and does, 2 sentences, only from the page), relation (how it is like the project and how it differs, 1 or 2 "
+               "sentences). Use only what the page says. Never invent.")
 
 
 def applies(prompt):
@@ -332,6 +332,21 @@ def judge_page(judge, topic, url, page):
             "relation": str(data.get("relation") or "").strip()}
 
 
+MIN_SHARED = 2     # measured on bench/research: drops 34 of 46 wrong papers before the model, loses 1 of 34 good ones
+
+
+def topic_words(t):
+    from .catalog import STOP
+    return {w for w in re.findall(r"[a-z0-9]{3,}", f"{t['name']} {t.get('summary', '')}".lower()) if w not in STOP}
+
+
+def off_topic(words, row):
+    """Too few of the topic's own words in the title and text to be worth a model call (only with a real summary)."""
+    if len(words) < 8:
+        return False
+    return len(words & set(re.findall(r"[a-z0-9]{3,}", f"{row['title']} {row['body']}".lower()))) < MIN_SHARED
+
+
 def about(t):
     return " ".join([t["name"], t["summary"], *t["used"], *t["queries"]])
 
@@ -517,9 +532,13 @@ def run_round(task, results_dir, log, llm=None, between=lambda: None, search=Non
                 log(f"citations of {f['title'][:70]}: {len(got)} papers, {counts['added'] - before} new")
     for t in r["topics"]:
         per_site, judged = {}, 0
-        for row in cat.ranked(t["name"], about(t), limit=JUDGE_PER_ROUND * 4):
+        words = topic_words(t)
+        for row in cat.ranked(t["name"], about(t), limit=JUDGE_PER_ROUND * 8):
             if judged >= JUDGE_PER_ROUND:
                 break
+            if off_topic(words, row):                  # no model call: it shares under 2 words with the topic
+                cat.mark(row["key"], "off topic")
+                continue
             if row["kind"] != "paper" and per_site.get(site(row["url"]), 0) >= PER_SITE:
                 continue
             between()
