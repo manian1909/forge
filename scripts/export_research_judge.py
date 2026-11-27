@@ -29,14 +29,14 @@ def rows():
                 j = json.loads(line)
             except ValueError:
                 continue
-            seen[j["user"].split("\n\n", 2)[-1][:200]] = j["reply"]
+            seen[j["user"].split("):\n", 1)[-1][:200]] = j["reply"]       # keyed by the page text, as below
     out = []
     for path in sorted(glob.glob(str(ROOT / "bench" / "research" / "*gold*.json"))):
         gold = json.loads(Path(path).read_text(encoding="utf-8"))
         t = gold["topic"]
         for it in gold["items"]:
             page = f"{it['title']}\n\n{it['body']}"
-            ask = f"PROJECT: {t['name']}\n{t['summary']}\n\nPAGE (paper):\n{page[:3000]}"
+            ask = research.judge_ask(t, "paper", page)
             own = seen.get(page[:200]) or {}
             if it["label"]:
                 reply = own if own.get("relevant") is True and own.get("what") else {

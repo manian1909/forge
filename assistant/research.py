@@ -320,9 +320,15 @@ def log_judgment(ask, data, system=None, name="judgments.jsonl", **extra):
         pass                # a log that cannot be written never stops the research
 
 
+def judge_ask(topic, url, page):
+    """The judge's request for one page (the exporter builds training rows with it too, so they match exactly).
+    Tried and measured worse: a closing "would someone doing exactly this use it?" (recall 94% to 77%)."""
+    return f"PROJECT: {topic['name']}\n{topic['summary']}\n\nPAGE ({url}):\n{page[:3000]}"
+
+
 def judge_page(judge, topic, url, page):
     """The finding for one page, or None when the model says it is not relevant (or did not answer in the form)."""
-    ask = f"PROJECT: {topic['name']}\n{topic['summary']}\n\nPAGE ({url}):\n{page[:3000]}"
+    ask = judge_ask(topic, url, page)
     data = _form(judge, ask)
     log_judgment(ask, data)
     if data.get("relevant") is not True or not str(data.get("what") or "").strip():
