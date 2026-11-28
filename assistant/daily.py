@@ -118,7 +118,10 @@ def run(force=False):
         _log(f"self check done: {passed} passed, {failed} failed (written to the failure diary)")
     except Exception as e:  # noqa: BLE001 - a bad day must not stop tomorrow's
         _log(f"self check stopped: {type(e).__name__}: {e}")
-    p = subprocess.run([sys.executable, str(REPO / "scripts/train_round.py"), "push"], cwd=REPO, capture_output=True, text=True,
+    script = REPO / "scripts/train_round.py"          # your own training-round script, if you have one
+    if not script.exists():
+        return
+    p = subprocess.run([sys.executable, str(script), "push"], cwd=REPO, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=3600)
     _log("sent the diary to the cluster" if p.returncode == 0 else f"could not reach the cluster: {(p.stdout + p.stderr).strip()[-300:]}")
 
