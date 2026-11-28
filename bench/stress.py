@@ -456,6 +456,7 @@ def main():
     p.add_argument("--pipeline", action="store_true", help="like the real app: quick commands first (own run folder)")
     p.add_argument("--rejudge", action="store_true", help="re-apply the checks to saved results, no model needed")
     p.add_argument("--sample", type=int, default=0, help="a fixed, stratified sample of this many cases (the cluster gate uses 400)")
+    p.add_argument("--url", default=None, help="model server (default: Ollama), e.g. http://127.0.0.1:8080/v1 for llama-server")
     p.add_argument("--tag", default="", help="run folder name instead of stress-<model>")
     a = p.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -510,7 +511,7 @@ def main():
     print(f"{model}: {len(cases) - len(todo)} of {len(cases)} cases already done, {len(todo)} to go. Ctrl+C stops; run again to carry on.")
     from rich.console import Console
     from assistant import serve
-    args = tui.build_parser().parse_args(["--yes", "--model", model, "--workspace", str(ws)])
+    args = tui.build_parser().parse_args(["--yes", "--model", model, "--workspace", str(ws)] + (["--url", a.url] if a.url else []))
     ok, problem = serve.ensure_ready(args.url, model, say=print)
     if not ok:
         sys.exit(problem)
