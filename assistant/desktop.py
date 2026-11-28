@@ -17,6 +17,7 @@ import webbrowser
 from pathlib import Path
 
 VIDEO_ID = re.compile(r'"videoRenderer":\{"videoId":"([\w-]{11})"')
+ANY_VIDEO_ID = re.compile(r'"videoId":"([\w-]{11})"')
 APP_PATHS = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
 START_MENU = [Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs",
               Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs"]
@@ -69,14 +70,17 @@ def open_url(url):
 def find_video(query):
     """Id and title-less URL of the top YouTube search hit for ``query`` (no API key; reads the results page)."""
     import httpx
-    resp = httpx.get("https://www.youtube.com/results", params={"search_query": query}, timeout=20,
-                     follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                                                     "AppleWebKit/537.36 Chrome/120 Safari/537.36",
-                                                     "Accept-Language": "en-US,en;q=0.9"},
-                     cookies={"CONSENT": "YES+1", "SOCS": "CAI"})
-    resp.raise_for_status()
-    ids = VIDEO_ID.findall(resp.text)
-    return ids[0] if ids else None
+    for _ in range(2):                       # YouTube sometimes serves another page layout: one more try, then any id
+        resp = httpx.get("https://www.youtube.com/results", params={"search_query": query}, timeout=20,
+                         follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                                         "AppleWebKit/537.36 Chrome/120 Safari/537.36",
+                                                         "Accept-Language": "en-US,en;q=0.9"},
+                         cookies={"CONSENT": "YES+1", "SOCS": "CAI"})
+        resp.raise_for_status()
+        ids = VIDEO_ID.findall(resp.text) or ANY_VIDEO_ID.findall(resp.text)
+        if ids:
+            return ids[0]
+    return None
 
 
 def reuse_tab(url, service):
@@ -126,11 +130,24 @@ def play_music(query, service="youtube_music"):
         page = "search?q=" if host.startswith("music") else "results?search_query="
         url = f"https://{host}/{page}{urllib.parse.quote_plus(query)}"
         _show(url, service)
-        return (f"Could not find the video{why}, so the search page for '{query}' is open instead. "
-                "Tell the user to click the first result.")
+        return f"Couldn't find '{query}'{why}, so its search page is open: click the first result."
     url = f"https://{host}/watch?v={vid}"
     where = _show(url, service)
     return f"Playing '{query}' {where}. It should start by itself."
+
+
+def music_switch(mode):
+    """Press YouTube Music's Song / Video switch in the open tab. "DONE", "ALREADY", "NOTAB" or "NOSWITCH"."""
+    script = Path(__file__).with_name("music_mode.ps1")
+    if sys.platform != "win32" or not script.exists():
+        return "NOTAB"
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                             env={**os.environ, "JARVIS_MODE": mode}, creationflags=0x08000000).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return "NOTAB"
+    return out.splitlines()[-1] if out else "NOTAB"
 
 
 def _start_menu_match(name):

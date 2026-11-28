@@ -31,7 +31,7 @@ def test_play_music_falls_back_to_search_page(monkeypatch):
     monkeypatch.setattr(desktop, "find_video", lambda q: None)
     out = desktop.play_music("mere rashke qamar", "youtube")
     assert opened[0][1] == "https://www.youtube.com/results?search_query=mere+rashke+qamar"
-    assert "Could not find" in out
+    assert "click the first result" in out and "Tell the user" not in out
 
 
 def test_video_id_is_taken_from_results_not_ads():
