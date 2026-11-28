@@ -152,7 +152,8 @@ def press_keys_of(t):
 MODE_WORD = r"(?:video|audio|song|music)"
 MODE_ONLY = re.compile(rf"^(?:(?:switch|change|go|turn)(?: it)?(?: back)? to |play |show(?: me)? |put on )?(?:the |a )?{MODE_WORD}"
                        rf"(?: mode| version| only)(?: of (?:this|it|the song))?(?: please)?$"
-                       rf"|^(?:switch|change|go)(?: it)?(?: back)? to (?:the )?{MODE_WORD}$|^show(?: me)? the video$", re.I)
+                       rf"|^(?:switch|change|go)(?: it)?(?: back)? to (?:the )?{MODE_WORD}$|^show(?: me)? the video$"
+                       rf"|^(?:click|press|tap|hit|select)(?: on)?(?: the)? {MODE_WORD}(?: button| option| tab| switch)?$", re.I)
 MODE_SONG = re.compile(rf"^(?:play |put on )(?:the )?(?P<a>.+?) {MODE_WORD} version$|^(?:play |put on )(?:the )?{MODE_WORD} version of (?P<b>.+)$", re.I)
 
 

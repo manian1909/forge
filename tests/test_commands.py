@@ -201,3 +201,9 @@ def test_mode_switch_falls_back_to_playing_that_version(monkeypatch):
     assert commands.run({"action": "music_mode", "mode": "Video", "query": ""}) == "playing mann mera official video"
     monkeypatch.setattr(desktop, "music_switch", lambda mode: "DONE")
     assert commands.run({"action": "music_mode", "mode": "Song", "query": ""}) == "Song mode."
+
+
+@pytest.mark.parametrize("text,mode", [("Click the song button.", "Song"), ("press the video button", "Video"), ("tap on song", "Song")])
+def test_clicking_the_song_or_video_button(text, mode):
+    assert parse(text) == {"action": "music_mode", "mode": mode, "query": ""}
+    assert parse("press d") == {"action": "press", "keys": "d"}

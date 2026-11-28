@@ -40,6 +40,11 @@ for ($i = 0; $i -lt 10 -and -not $hit; $i++) {
     }
 }
 if (-not $hit) { 'NOSWITCH'; exit }
+$tog = $null
+if ($hit.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$tog)) {   # how YouTube Music shows it
+    if ($tog.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) { 'ALREADY'; exit }
+    $tog.Toggle(); 'DONE'; exit
+}
 $sel = $null
 if ($hit.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$sel)) {
     if ($sel.Current.IsSelected) { 'ALREADY'; exit }
