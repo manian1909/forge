@@ -836,7 +836,7 @@ class TerminalBridge:
         self.inbox = queue.Queue()
         self.session = None
         self.voice = None
-        self.last_voice = None
+        self.last_voice = []                             # (text, time) of the last few heard, newest last
 
     def handler(self, text, heard):                      # runs on the voice thread
         ui = self.ui
@@ -844,7 +844,7 @@ class TerminalBridge:
         if fixed != text:
             self.voice and self.voice.log(f"  corrected: {text!r} -> {fixed!r}")
             text = fixed
-        self.last_voice = (text, time.time())           # a retyped version soon after teaches vocab.learn
+        self.last_voice = [*self.last_voice, (text, time.time())][-5:]   # a retyped version soon after teaches vocab.learn
         if voicemodes.is_stop(text) and desktop.power_pending():
             return Reply(speak=desktop.power("cancel"))       # "never mind" right after "shut down my pc" stops the shutdown
         if voicemodes.is_stop(text) and getattr(ui, "task_running", False):

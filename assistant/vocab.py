@@ -96,21 +96,32 @@ def correct(text, names=None):
     return f"{m.group('verb')}{hit[0]}{m.group('tail') or ''}"
 
 
+WAKE_LEAD = re.compile(r"^\W*(?:(?:hey|hi|ok|okay)\s+)?jarvis\b\W*", re.I)
+
+
+def _words(text):
+    """Lower-case words without punctuation or a leading "jarvis" (typed out of habit)."""
+    return re.findall(r"[\w']+", WAKE_LEAD.sub("", (text or "").lower()))
+
+
 def learn(heard, typed):
     """Save the words that differ between what was heard and what you typed instead. Returns the new fixes."""
-    a, b = (heard or "").lower().split(), (typed or "").lower().split()
+    a, b = _words(heard), _words(typed)
     if not a or not b or difflib.SequenceMatcher(None, " ".join(a), " ".join(b)).ratio() < 0.6:
         return {}                                    # a different request, not a correction
+    others = [n.lower() for n in load()["names"]]
     new = {}
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b).get_opcodes():
         if op == "replace" and i2 - i1 <= 3 and j2 - j1 <= 3:
             wrong, right = " ".join(a[i1:i2]), " ".join(b[j1:j2])
-            if difflib.SequenceMatcher(None, wrong, right).ratio() >= 0.4:      # sounds alike, not a new thought
-                new[wrong] = right
+            inside = any(n != wrong and re.search(rf"(?<!\w){re.escape(wrong)}(?!\w)", n) for n in others)
+            if difflib.SequenceMatcher(None, wrong, right).ratio() >= 0.4 and not inside:   # sounds alike; and not part
+                new[wrong] = right                   # of a song you play ("mere" in "mere rashke qamar" stays "mere")
     if new:
         with _lock:
             data = load()
             data["fixes"].update(new)
+            data["names"] = [n for n in data["names"] if n.lower() not in new]    # stop leaning Whisper to the wrong one
             _save(data)
         for right in new.values():
             remember(right)

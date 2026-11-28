@@ -992,11 +992,11 @@ class Jarvis:
                     if not line:
                         continue
                     item = ("keys", line, "")
-                    heard = getattr(self.bridge, "last_voice", None)
-                    if heard and time.time() - heard[1] < 90 and not line.startswith("/"):   # you retyped what was misheard
+                    recent = [h for h in getattr(self.bridge, "last_voice", None) or [] if time.time() - h[1] < 90]
+                    if recent and not line.startswith("/"):      # you retyped what was misheard: newest match teaches
                         from . import vocab
-                        self.bridge.last_voice = None
-                        taught = vocab.learn(heard[0], line)
+                        self.bridge.last_voice = []
+                        taught = next((t for t in (vocab.learn(h[0], line) for h in reversed(recent)) if t), {})
                         if taught:
                             self.console.print("[dim]voice: learned " + ", ".join(f"'{a}' -> '{b}'" for a, b in taught.items()) + "[/dim]")
                 kind, line, say = item
