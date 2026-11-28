@@ -156,3 +156,22 @@ def test_the_follow_up_window_closes(tmp_path, monkeypatch):
 def test_a_short_pause_after_jarvis_does_not_lose_the_command(tmp_path, monkeypatch):
     ran, _ = hear(tmp_path, monkeypatch, [("say", "Jarvis"), ("pause", 0.8), ("say", "play next song")])
     assert ran == ["next"]
+
+
+@needs_models
+def test_a_second_command_said_while_the_first_runs_is_not_lost(tmp_path, monkeypatch):
+    slow = lambda c, toolbox=None: (time.sleep(1.5), ran.append(c["action"]), "ok")[2]
+    ran = []
+    monkeypatch.setattr(commands, "run", slow)
+    rng = np.random.default_rng(1)
+    noise = lambda s: (rng.standard_normal(int(s * 16000)) * 8).astype(np.int16)
+    stream = np.concatenate([noise(1.5), synth("Jarvis next song", tmp_path / "a.wav"), noise(0.6),
+                             synth("Jarvis volume up", tmp_path / "b.wav"), noise(7)])
+    ui = FakeUI()
+    v = voice.Voice(ui, beeps=False, log=lambda m: None, source=FakeMic(stream))
+    v.duck.down = v.duck.up = lambda: None
+    t = threading.Thread(target=v.run, daemon=True)
+    t.start()
+    t.join(len(stream) / 16000 + 10)
+    v.stop.set()
+    assert ran == ["next", "volume_up"]

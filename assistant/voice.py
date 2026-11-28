@@ -552,6 +552,12 @@ class Voice:
     def speak(self, text, duck=True):     # ducks only the other apps (media.Duck), so her voice stays at full volume
         """Say it and wait until it has been said (so the microphone does not hear jarvis)."""
         spk = self.ui.speaker
+        held = []                 # what you said while the last command ran: your next command, kept past the flush below
+        try:
+            while len(held) < 400:
+                held.append(self.mic.q.get_nowait())
+        except (queue.Empty, AttributeError):
+            pass
         if duck:
             self.duck.down()
         was, spk.enabled = spk.enabled, True     # a spoken command is answered aloud even with "speak off" (that is for typed chat)
@@ -565,7 +571,12 @@ class Voice:
         time.sleep(0.25)
         if duck:
             self.duck.up()
-        self.mic.flush()
+        self.mic.flush()          # jarvis's own voice
+        for c in held[-125:]:     # the last 10 s
+            try:
+                self.mic.q.put_nowait(c)
+            except (queue.Full, AttributeError):
+                break
         self.det.reset()
 
     def deaf(self):
