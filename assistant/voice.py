@@ -51,6 +51,9 @@ WAKE_TOKEN = r"(?:j[ae]r+[vw][a-z]{1,3}|j[ae]r vis|garvis|charvis|darvis)"
 LEAD = r"(?:(?:hey|hi|ok|okay|yo|hello|hay)[\s,]+)?"
 WAKE_SURE_LP = -0.45               # avg log-prob (~64%) above which the fast model's "Jarvis" is trusted on its own
 WAKE_AT_START = re.compile(rf"^\W*{LEAD}{WAKE_TOKEN}\b[\s,.:;!?-]*", re.I)
+# "...one, one. Jarvis, play X": a Jarvis that starts a later sentence (room sound came first in the chunk)
+WAKE_IN_SENTENCE = re.compile(rf"[.!?]\s+{LEAD}{WAKE_TOKEN}\b[\s,.:;!?-]*", re.I)
+MAX_TOKENS = 60                    # a spoken command is far shorter; caps the time a hallucinated loop can take
 
 
 # ------------------------------------------------------------------------------------- trust the words
@@ -112,6 +115,12 @@ def yes_no(text):
 def is_wake(text):
     """Does this transcript start with "Jarvis" (maybe "hey Jarvis")?"""
     return bool(WAKE_AT_START.match(text or ""))
+
+
+def wake_later(text):
+    """The words after a "Jarvis" that starts a later sentence, or None when there is none."""
+    hits = list(WAKE_IN_SENTENCE.finditer(text or ""))
+    return text[hits[-1].end():].strip() if hits else None
 
 
 def strip_wake(text):
@@ -315,7 +324,8 @@ class Transcriber:
             pcm, language=language, beam_size=5 if self.careful else 1, temperature=0.0, vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 200}, condition_on_previous_text=False,
             initial_prompt=prompt, no_speech_threshold=0.6, log_prob_threshold=-1.0,
-            hotwords=vocab.hotwords() if self.careful else None)
+            hotwords=vocab.hotwords() if self.careful else None,
+            max_new_tokens=MAX_TOKENS, no_repeat_ngram_size=3)   # noise made it loop "Open Outlook." x70 for seconds
         return [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob,
                  "compression_ratio": s.compression_ratio} for s in segs]
 
@@ -685,6 +695,9 @@ class Voice:
         following = time.time() < self.follow_until and not self.media_playing()   # a song or video is not you replying
         segs = self.fast.run(audio)
         fast_text = " ".join(s["text"].strip() for s in segs).strip()
+        later = None if is_wake(fast_text) else wake_later(fast_text)
+        if later is not None:
+            fast_text = "Jarvis " + later
         addressed = woke or is_wake(fast_text)
         if not addressed and not following:
             self.chatter(f"(not for me: {fast_text!r})") if fast_text else None

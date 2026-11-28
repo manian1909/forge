@@ -186,3 +186,11 @@ def test_speech_not_meant_for_jarvis_goes_to_a_file_not_the_chat(tmp_path, monke
 def test_the_mic_score_counts_the_words_heard_in_order():
     assert voice.word_match("Jarvis, play next song and open the Downloads folder.") == 1.0
     assert voice.word_match("jarvis play next song") < 0.5
+
+
+def test_a_jarvis_that_starts_a_later_sentence_wakes():
+    from assistant import voice
+    assert voice.wake_later("One, one, one. Jarvis, play kesariya.") == "play kesariya."
+    assert voice.wake_later("One, one. Jarvis.") == ""
+    assert voice.wake_later("Play Mere by Jarvis.") is None        # a lyric, not you calling
+    assert voice.wake_later("Is it Jarvis?") is None
