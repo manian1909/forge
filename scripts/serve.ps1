@@ -40,7 +40,8 @@ $serverArgs = @(
 )
 if ($GpuLayers -ne "auto") { $serverArgs += @("-ngl", $GpuLayers) }
 if ($Lora) { $serverArgs += @("--lora", $Lora) }
-if ($Draft) { $serverArgs += @("-md", $Draft, "--draft-max", "16", "--draft-min", "4", "-ngld", "99") }
+# Measured 2026-11-28 (bench\speed.py): a 0.6B draft was 4.1 vs 4.4 tok/s without, with 22 layers on a 4 GB GPU; it pays off only with free RAM
+if ($Draft) { $serverArgs += @("--spec-type", "draft-simple", "-md", $Draft, "--spec-draft-n-max", "4", "-ngld", "99", "-ctkd", "q8_0", "-ctvd", "q8_0") }
 
 Write-Host "model: $Model"
 & $server.FullName @serverArgs
