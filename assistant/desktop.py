@@ -113,6 +113,21 @@ def _show(url, service):
     return "in a new tab"
 
 
+OFFLINE_MSG = "Boss, I'm offline. Please connect to the internet."
+OFFLINE_RE = re.compile(r"getaddrinfo failed|DNSError|Name or service not known|Temporary failure in name resolution|"
+                        r"ConnectError|ConnectTimeout|Network is unreachable|No route to host", re.I)
+
+
+def network_up():
+    """A cheap DNS lookup of a big site: False means this machine is offline (a dead website alone cannot make it fail)."""
+    import socket
+    try:
+        socket.getaddrinfo("www.google.com", 443)
+        return True
+    except OSError:
+        return False
+
+
 def play_music(query, service="youtube_music"):
     """Find the song on YouTube and play it in Chrome, in the tab that is already playing if there is one."""
     query = (query or "").strip()
@@ -121,6 +136,8 @@ def play_music(query, service="youtube_music"):
     try:
         vid = find_video(query)
     except Exception as e:  # noqa: BLE001 - offline, blocked, page changed
+        if not network_up():
+            return OFFLINE_MSG
         vid = None
         why = f" ({type(e).__name__})"
     else:

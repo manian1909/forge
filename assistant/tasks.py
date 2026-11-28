@@ -618,18 +618,7 @@ def link_problem(task, row, money, years):
     return ""
 
 
-OFFLINE_RE = re.compile(r"getaddrinfo failed|DNSError|Name or service not known|Temporary failure in name resolution|"
-                        r"ConnectError|ConnectTimeout|Network is unreachable|No route to host", re.I)
-
-
-def network_up():
-    """A cheap DNS lookup of a big site: False means this machine is offline (a dead website alone cannot make it fail)."""
-    import socket
-    try:
-        socket.getaddrinfo("www.google.com", 443)
-        return True
-    except OSError:
-        return False
+from .desktop import OFFLINE_RE, network_up  # noqa: E402 - tests patch tasks.network_up
 
 
 def offline_failure(messages):

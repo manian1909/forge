@@ -155,3 +155,12 @@ def test_never_mind_cancels_a_shutdown_scheduled_a_moment_ago(monkeypatch):
     assert desktop.power_pending()
     reply = voice.TerminalBridge(type("U", (), {"task_running": False})()).handler("never mind", voice.Heard("x", True))
     assert reply.speak == "Cancelled." and not desktop.power_pending()
+
+
+def test_play_offline_says_so(monkeypatch):
+    def boom(q):
+        raise OSError("getaddrinfo failed")
+    monkeypatch.setattr(desktop, "find_video", boom)
+    monkeypatch.setattr(desktop, "network_up", lambda: False)
+    monkeypatch.setattr(desktop, "_show", lambda *a: "x")
+    assert desktop.play_music("kesariya") == desktop.OFFLINE_MSG

@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import desktop
 from .commands import normalise, power_intent
+from .desktop import OFFLINE_MSG, OFFLINE_RE, network_up
 from .llm import TurnTimeout
 from .prompts import RESULT_NOTE, SYSTEM_PROMPT, VOICE_NOTE
 from .skills import SHAPE_ONLY
@@ -586,6 +587,9 @@ class Agent:
                 if on_result:
                     on_result(name, result)
                 self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+            if last_error and OFFLINE_RE.search(last_error) and not network_up():   # say so now, not after more model rounds
+                self.messages.append({"role": "assistant", "content": OFFLINE_MSG})
+                return OFFLINE_MSG, all_stats
             if deadline and time.time() > deadline + getattr(self.llm, "waited", 0.0) - paused_before:
                 return f"(stopped: time limit of {int(self.max_seconds)}s reached)", all_stats
         return "(stopped: too many tool steps in a row)", all_stats
