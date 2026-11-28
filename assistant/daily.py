@@ -145,4 +145,6 @@ def start_if_due():
 
 
 if __name__ == "__main__":
+    from . import nowindow
+    nowindow.install()
     run(force="--force" in sys.argv)
