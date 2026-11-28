@@ -148,6 +148,25 @@ def press_keys_of(t):
     return "+".join(dict.fromkeys(parts))
 
 
+# YouTube Music's Song / Video switch: "video mode", "switch to audio", "play the video version", "play kesariya video version"
+MODE_WORD = r"(?:video|audio|song|music)"
+MODE_ONLY = re.compile(rf"^(?:(?:switch|change|go|turn)(?: it)?(?: back)? to |play |show(?: me)? |put on )?(?:the |a )?{MODE_WORD}"
+                       rf"(?: mode| version| only)(?: of (?:this|it|the song))?(?: please)?$"
+                       rf"|^(?:switch|change|go)(?: it)?(?: back)? to (?:the )?{MODE_WORD}$|^show(?: me)? the video$", re.I)
+MODE_SONG = re.compile(rf"^(?:play |put on )(?:the )?(?P<a>.+?) {MODE_WORD} version$|^(?:play |put on )(?:the )?{MODE_WORD} version of (?P<b>.+)$", re.I)
+
+
+def music_mode_of(text):
+    """{"action": "music_mode", "mode": "Video" or "Song", "query": song or ""} for the Song / Video switch, else None."""
+    t = re.sub(r"[.!?,]+$", "", (text or "").strip()).strip()
+    m = MODE_ONLY.match(t) or MODE_SONG.match(t)
+    if not m:
+        return None
+    query = (m.groupdict().get("a") or m.groupdict().get("b") or "").strip()
+    rest = t.lower().replace(query.lower(), " ") if query else t.lower()
+    return {"action": "music_mode", "mode": "Video" if re.search(r"\bvideo\b", rest) else "Song", "query": query}
+
+
 def parse(text):
     """Return a command dict, or None when this is not a simple command (hand it to the model).
 
@@ -165,6 +184,9 @@ def parse(text):
             return {"action": "steps", "steps": steps}
     if MULTI_STEP.search(t):        # several steps in order go to the model; the one command inside would skip the rest
         return None
+    mode = music_mode_of(text)
+    if mode:
+        return mode
     keys = press_keys_of(t)
     if keys and not power_intent(t):        # "press windows l" stays a lock, with its own safety rules
         return {"action": "press", "keys": keys}
@@ -289,6 +311,17 @@ def run(cmd, toolbox=None):
             out.append(run(step, toolbox))
             time.sleep(0.8) if step["action"] in ("play", "open_app", "open_folder", "open_url") else None   # let the window come up
         return " ".join(out)
+    if action == "music_mode":
+        from . import desktop
+        mode = cmd["mode"]
+        if not cmd.get("query"):
+            done = desktop.music_switch(mode)
+            if done in ("DONE", "ALREADY"):
+                return f"{mode} mode." if done == "DONE" else f"It is already in {mode.lower()} mode."
+        query = cmd.get("query") or last_song()          # no switch on screen: play that version of the song instead
+        if cmd.get("query"):
+            save_last_song(query)
+        return desktop.play_music(f"{query} {'official video' if mode == 'Video' else 'audio'}")
     if action == "press":
         from . import pc
         return pc.press_keys(cmd["keys"])

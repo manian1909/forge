@@ -177,3 +177,27 @@ def test_play_key_that_reached_no_player_starts_a_song(monkeypatch):
     assert commands.run({"action": "resume"}) == f"playing {commands.DEFAULT_SONG}"
     monkeypatch.setattr(commands.media, "audio_active", lambda seconds=0.6: True)
     assert commands.run({"action": "resume"}) == "Playing."
+
+
+@pytest.mark.parametrize("text,mode,query", [
+    ("video mode", "Video", ""), ("switch to audio", "Song", ""), ("Switch to video mode.", "Video", ""),
+    ("play the song version", "Song", ""), ("show me the video", "Video", ""),
+    ("play kesariya video version", "Video", "kesariya"), ("play the video version of mann mera", "Video", "mann mera"),
+])
+def test_song_or_video_mode(text, mode, query):
+    assert parse(text) == {"action": "music_mode", "mode": mode, "query": query}
+
+
+def test_song_titles_with_video_or_music_in_them_still_play():
+    assert parse("play video games")["action"] == "play"
+    assert parse("play some video songs")["action"] == "play"
+
+
+def test_mode_switch_falls_back_to_playing_that_version(monkeypatch):
+    from assistant import desktop
+    monkeypatch.setattr(desktop, "music_switch", lambda mode: "NOSWITCH")
+    monkeypatch.setattr(desktop, "play_music", lambda q, s="youtube_music": f"playing {q}")
+    commands.save_last_song("mann mera")
+    assert commands.run({"action": "music_mode", "mode": "Video", "query": ""}) == "playing mann mera official video"
+    monkeypatch.setattr(desktop, "music_switch", lambda mode: "DONE")
+    assert commands.run({"action": "music_mode", "mode": "Song", "query": ""}) == "Song mode."
