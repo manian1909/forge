@@ -269,6 +269,9 @@ def parse(text):
     m = re.fullmatch(rf"in (?:the |my )?({FOLDER_NAMES})(?: folder)?,? (?:open|show|go to) (?:the |my )?(?:folder |directory )?(?:called |named )?([a-z0-9 _.-]{{2,40}}?)(?: folder| directory)?", t)
     if m:                           # "in download folder open folder resume"
         return {"action": "open_folder", "path": f"{m.group(1)}/{m.group(2).strip()}"}
+    m = CLOSE_RE.match(t)
+    if m and (m.group(1) in ("close", "quit", "kill", "exit") or m.group(2) in desktop_aliases()):   # a misheard "close" only before a known app
+        return {"action": "close_app", "name": m.group(2)}
     m = re.match(r"^(?:open|launch|start|show|go to|browse|take me to)\s+(.+)$", t)
     if m:
         rest = m.group(1)
@@ -281,6 +284,15 @@ def parse(text):
         if m and not re.search(r"\b(file|folder|script|program|code|website|site|page|link|document)\b", m.group(1)):
             return {"action": "open_app", "name": m.group(1).strip()}
     return None
+
+
+CLOSE_RE = re.compile(r"^(close|quit|kill|exit|puris|paris|clothes|cross|clues|clause|klaus|closed)\s+(?:the\s+)?"
+                      r"(?!jarvis|tabs?\b|windows?\b|it\b|this\b|that\b|all\b|down\b|everything)([a-z0-9 ]{2,30}?)(?:\s+app)?$")
+
+
+def desktop_aliases():
+    from .desktop import ALIASES
+    return set(ALIASES) | {"spotify", "whatsapp", "vs code", "settings", "camera", "teams", "discord"}
 
 
 FOLDER_NAMES = r"documents?|docs|downloads?|desktop|pictures?|photos|images|music|songs|videos?|movies|recycle bin|home|jarvis"
@@ -369,6 +381,9 @@ def run(cmd, toolbox=None):
     if action == "open_app":
         from . import desktop
         return desktop.open_app(cmd["name"])
+    if action == "close_app":
+        from . import desktop
+        return desktop.close_app(cmd["name"])
     if action == "open_folder":
         from . import desktop
         return desktop.open_folder(cmd["path"])

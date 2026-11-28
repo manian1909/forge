@@ -207,3 +207,10 @@ def test_mode_switch_falls_back_to_playing_that_version(monkeypatch):
 def test_clicking_the_song_or_video_button(text, mode):
     assert parse(text) == {"action": "music_mode", "mode": mode, "query": ""}
     assert parse("press d") == {"action": "press", "keys": "d"}
+
+
+def test_close_app_and_a_misheard_close():
+    assert commands.parse("close PowerPoint") == {"action": "close_app", "name": "powerpoint"}
+    assert commands.parse("Puris PowerPoint.") == {"action": "close_app", "name": "powerpoint"}
+    assert commands.parse("paris hilton") is None or commands.parse("paris hilton")["action"] != "close_app"
+    assert commands.parse("close jarvis") is None or commands.parse("close jarvis")["action"] != "close_app"

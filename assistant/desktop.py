@@ -219,6 +219,20 @@ def match_app(name, apps):
     return names[close[0]] if close else None
 
 
+def close_app(name):
+    """Close a running program politely (like clicking X, so it can still ask to save)."""
+    import psutil
+    low = (name or "").strip().lower()
+    exe = ALIASES.get(low, low.replace(" ", "") + ".exe")
+    if low in ("explorer", "file explorer"):
+        return "I won't close Explorer, it runs the taskbar."
+    running = {p.info["name"].lower() for p in psutil.process_iter(["name"]) if p.info["name"]}
+    if exe.lower() not in running:
+        return f"{name} isn't open."
+    subprocess.run(["taskkill", "/im", exe], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return f"Closed {name}."
+
+
 def open_app(name):
     """Start any installed program by name (Chrome, Outlook, Excel, Spotify, WhatsApp, Calculator, Settings...)."""
     name = (name or "").strip()
