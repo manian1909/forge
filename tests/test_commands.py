@@ -150,3 +150,30 @@ def test_two_quick_commands_joined_by_and_run_both():
     assert got == {"action": "steps", "steps": [{"action": "next"}, {"action": "open_folder", "path": "downloads"}]}
     assert commands.parse("play tom and jerry")["action"] == "play"              # a name with "and" stays one song
     assert commands.parse("pause the music and tell me a joke") is None          # a part the quick path cannot do: the model
+
+
+@pytest.fixture(autouse=True)
+def _own_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_HOME", str(tmp_path))      # last_song.txt must not land in the real ~/.forge
+
+
+def test_play_with_no_song_named_plays_the_last_one(monkeypatch):
+    from assistant import desktop
+    played = []
+    monkeypatch.setattr(desktop, "play_music", lambda q, s="youtube_music": played.append(q) or "ok")
+    assert parse("play songs for me")["query"] == "songs"
+    commands.run({"action": "play", "query": "songs"})
+    commands.run({"action": "play", "query": "kesariya"})
+    commands.run({"action": "play", "query": "some music"})
+    assert played == [commands.DEFAULT_SONG, "kesariya", "kesariya"]
+
+
+def test_play_key_that_reached_no_player_starts_a_song(monkeypatch):
+    from assistant import desktop
+    monkeypatch.setattr(commands.media, "do", lambda action, value=None: "Playing.")
+    monkeypatch.setattr(desktop, "play_music", lambda q, s="youtube_music": f"playing {q}")
+    monkeypatch.setattr(commands.media, "audio_active", lambda seconds=0.6: False)
+    assert parse("Play music for me.") == {"action": "resume"}
+    assert commands.run({"action": "resume"}) == f"playing {commands.DEFAULT_SONG}"
+    monkeypatch.setattr(commands.media, "audio_active", lambda seconds=0.6: True)
+    assert commands.run({"action": "resume"}) == "Playing."

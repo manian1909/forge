@@ -294,8 +294,13 @@ def run(cmd, toolbox=None):
         return pc.press_keys(cmd["keys"])
     if action == "play":
         from . import desktop, vocab
-        vocab.remember(cmd["query"])
-        return desktop.play_music(cmd["query"], cmd.get("service", "youtube_music"))
+        query = cmd["query"]
+        if GENERIC_MUSIC.match(query):           # "play songs for me": no song named, so the last one played
+            query = last_song()
+        else:
+            vocab.remember(query)
+            save_last_song(query)
+        return desktop.play_music(query, cmd.get("service", "youtube_music"))
     if action == "alarm":
         from . import alarms
         return alarms.run(cmd)
@@ -333,4 +338,31 @@ def run(cmd, toolbox=None):
     if action == "open_folder":
         from . import desktop
         return desktop.open_folder(cmd["path"])
-    return media.do(action, cmd.get("value"))
+    out = media.do(action, cmd.get("value"))
+    if action == "resume" and out == "Playing." and media.audio_active(2.5) is False:
+        from . import desktop                # the play key reached no paused player: nothing was open, so start a song
+        return desktop.play_music(last_song())
+    return out
+
+
+GENERIC_MUSIC = re.compile(r"^(?:some|a|any|my|the)?\s*(?:songs?|music|tunes?|tracks?|something)(?:\s+(?:music|songs?))?$", re.I)
+DEFAULT_SONG = "top hindi songs mix"
+
+
+def _last_song_path():
+    from .session import forge_home
+    return forge_home() / "last_song.txt"
+
+
+def last_song():
+    try:
+        return _last_song_path().read_text(encoding="utf-8").strip() or DEFAULT_SONG
+    except OSError:
+        return DEFAULT_SONG
+
+
+def save_last_song(query):
+    try:
+        _last_song_path().write_text(query, encoding="utf-8")
+    except OSError:
+        pass
