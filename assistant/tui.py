@@ -1142,7 +1142,7 @@ def build_parser():
     p.add_argument("--no-listen", action="store_true", help="do not listen for 'Jarvis' in the terminal chat (it does by default)")
     p.add_argument("--mic-test", action="store_true", help="check the microphone: is it muted, can jarvis hear you (live level)")
     p.add_argument("--list-mics", action="store_true", help="show the microphones and exit")
-    p.add_argument("--whisper", default="small.en", help="with --voice: speech model: base.en (fastest), small.en (default, accurate), distil-small.en, small, medium")
+    p.add_argument("--whisper", default="small", help="with --voice: speech model: small (default, hears Hindi + English), small.en (English only), base.en (fastest), medium")
     p.add_argument("--check", action="store_true", help="check the setup and exit")
     p.add_argument("--version", action="version", version=f"jarvis {VERSION}")
     return p

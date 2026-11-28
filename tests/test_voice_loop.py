@@ -24,7 +24,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="uses the Window
 def models_present():
     try:
         from faster_whisper.utils import download_model
-        for name in ("small.en", "base.en"):
+        for name in ("small", "base.en"):
             download_model(name, local_files_only=True)
         return True
     except Exception:  # noqa: BLE001

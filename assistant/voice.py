@@ -290,7 +290,7 @@ class Mic:
 class Transcriber:
     """Whisper on the CPU. Loaded when first needed (or in the background) and freed after a while if ``idle_unload_s``."""
 
-    def __init__(self, size="small.en", idle_unload_s=600, threads=None, careful=False):
+    def __init__(self, size="small", idle_unload_s=600, threads=None, careful=False):
         self.size, self.idle_unload_s = size, idle_unload_s
         self.careful = careful       # the command model: a wider beam and your own names as hotwords (about 0.4 s more)
         self.threads = threads or min(8, os.cpu_count() or 4)
@@ -498,7 +498,7 @@ def mic_score(device=None, out=print):
     levels = sorted(rms_of(c) for c in chunks)
     voice_lvl = levels[int(len(levels) * 0.9)]                     # the loud part of what you said
     snr = 20 * np.log10(max(voice_lvl, 1.0) / noise)
-    heard = Transcriber("small.en").run(np.concatenate(chunks))
+    heard = Transcriber("small").run(np.concatenate(chunks))
     text = " ".join(s["text"].strip() for s in heard).strip()
     match = word_match(text)
     out(f"  background noise: {noise:.0f}   your voice: {voice_lvl:.0f}   voice above noise: {snr:.1f} dB")
@@ -514,7 +514,7 @@ class Voice:
     ``handler(text, heard) -> Reply`` decides what a command does; the default (the background service) runs quick
     commands directly and asks the model for the rest."""
 
-    def __init__(self, ui, mic=None, whisper="small.en", fast="base.en", beeps=True, log=print, source=None,
+    def __init__(self, ui, mic=None, whisper="small", fast="base.en", beeps=True, log=print, source=None,
                  handler=None, follow_s=FOLLOW_S):
         """``source`` replaces the microphone (anything with start/read/flush), which is how the loop is tested."""
         self.ui, self.log, self.beeps, self.follow_s = ui, log, beeps, follow_s
@@ -709,7 +709,9 @@ class Voice:
         # the fast model's hint starts with "Jarvis", so a word near it in noise comes out as "Jarvis": a wake from the
         # fast model alone must be heard clearly, else the careful model has to hear "Jarvis" too (below)
         unsure_wake = addressed and not woke and segs and segs[0].get("avg_logprob", 0) < WAKE_SURE_LP
-        if fast_heard.ok and not unsure_wake and (addressed or self.follow_any) and commands.parse(rest) is not None:   # a song or video right after "play" must not run commands
+        quick = commands.parse(rest)
+        names_a_song = quick is not None and any(c.get("query") for c in quick.get("steps", [quick]))   # Hindi titles: the
+        if fast_heard.ok and not unsure_wake and (addressed or self.follow_any) and quick is not None and not names_a_song:   # multilingual model   # a song or video right after "play" must not run commands
             return self.dispatch(rest, fast_heard)               # a known command, heard well: no need for the slower model
         if not addressed and not self.follow_any:
             self.chatter(f"(ignored, no Jarvis: {fast_text!r})")      # chatter in the room right after a command
