@@ -188,6 +188,10 @@ def parse(text):
     mode = music_mode_of(text)
     if mode:
         return mode
+    site = re.match(r"^\W*(?:(?:hey|ok|okay)\s+)?(?:jarvis\W+)?(?:please\s+)?(?:open|go to|visit|launch)\s+((?:https?://)?[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:/\S*?)?)[.!]?$",
+                    text.strip(), re.I)
+    if site:                        # "open youtube.com": a web address, not an app called "youtube com"
+        return {"action": "open_url", "url": site.group(1)}
     keys = press_keys_of(t)
     if keys and not power_intent(t):        # "press windows l" stays a lock, with its own safety rules
         return {"action": "press", "keys": keys}
@@ -381,6 +385,9 @@ def run(cmd, toolbox=None):
     if action == "open_app":
         from . import desktop
         return desktop.open_app(cmd["name"])
+    if action == "open_url":
+        from . import desktop
+        return desktop.open_url(cmd["url"])
     if action == "close_app":
         from . import desktop
         return desktop.close_app(cmd["name"])

@@ -214,3 +214,9 @@ def test_close_app_and_a_misheard_close():
     assert commands.parse("Puris PowerPoint.") == {"action": "close_app", "name": "powerpoint"}
     assert commands.parse("paris hilton") is None or commands.parse("paris hilton")["action"] != "close_app"
     assert commands.parse("close jarvis") is None or commands.parse("close jarvis")["action"] != "close_app"
+
+
+def test_open_a_web_address():
+    assert commands.parse("open youtube.com") == {"action": "open_url", "url": "youtube.com"}
+    assert commands.parse("Jarvis, go to github.com/manian1909.") == {"action": "open_url", "url": "github.com/manian1909"}
+    assert commands.parse("open notepad")["action"] == "open_app"
