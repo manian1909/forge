@@ -196,6 +196,13 @@ def parse(text):
     if keys and not power_intent(t):        # "press windows l" stays a lock, with its own safety rules
         return {"action": "press", "keys": keys}
     from . import alarms, memory
+    try:
+        from . import ada               # private (ada cluster), not in the public repo
+    except ImportError:
+        ada = None
+    op = ada and ada.parse(t)
+    if op:
+        return {"action": "ada", "op": op}
     mem = memory.parse(text)
     if mem:
         return {"action": "memory", **mem}
@@ -351,6 +358,9 @@ def run(cmd, toolbox=None):
             vocab.remember(query)
             save_last_song(query)
         return desktop.play_music(query, cmd.get("service", "youtube_music"))
+    if action == "ada":
+        from . import ada
+        return ada.run(cmd["op"])
     if action == "alarm":
         from . import alarms
         return alarms.run(cmd)

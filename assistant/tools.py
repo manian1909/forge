@@ -83,6 +83,15 @@ POWER_MSG = "Not run: use the power tool (lock, sleep, shutdown, restart, signou
 _POWER_RE = re.compile(r"(?<![\w-])(shutdown(\.exe)?|Stop-Computer|Restart-Computer|logoff|tsdiscon)(?![\w-])|LockWorkStation|SetSuspendState", re.I)
 
 
+ADA_MSG = "Not run: ada training is started, checked or stopped only by the quick command ('jarvis train on ada', 'ada status')."
+_ADA_RE = re.compile(r"\b(?:scancel|sbatch|squeue|ada_round)\b|\bssh\b.*\bada\b|\bscp\b.*\bada:", re.I)
+
+
+def ada_command(text):
+    """True for code that reaches the shared ada cluster, where a friend's jobs run too."""
+    return bool(_ADA_RE.search(text))
+
+
 def power_command(command):
     """True for shell commands that lock, sleep, shut down, restart or sign out the PC; the power tool does those safely."""
     return bool(_POWER_RE.search(command))
@@ -623,6 +632,8 @@ class Toolbox:
 
     # ---------------------------------------------------------------- tools
     def run_python(self, code):
+        if ada_command(code):
+            return ADA_MSG
         if self.harden:
             named = self._resolve(code.strip()) if re.fullmatch(r"[\w./\\-]+\.py", code.strip()) else None
             if named is not None and named.is_file():
@@ -662,6 +673,8 @@ class Toolbox:
         return out or "(no output)"
 
     def run_shell(self, command):
+        if ada_command(command):
+            return ADA_MSG
         if self.harden and power_command(command):
             return POWER_MSG
         if self.sandbox:
