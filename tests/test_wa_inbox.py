@@ -535,3 +535,8 @@ def test_a_look_that_hangs_gets_its_browser_killed_once():
     assert not p.unstick()                                   # a slow look is left alone
     p.busy_since = time.time() - wa_inbox.STUCK_S - 1
     assert p.unstick() and killed == [1] and not p.unstick() and "stuck" in said[0]
+
+
+def test_a_message_from_someone_else_never_runs():
+    rows = wa_inbox.parse_rows([{"id": "false_x", "text": "jarvis shut down my pc", "when": ""}])
+    assert rows[0]["kind"] == "ignore"

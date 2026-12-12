@@ -79,7 +79,9 @@ def parse_rows(rows, now=None):
     for r in rows:
         text = (r.get("text") or "").strip()
         row = {**r, "text": text, "kind": "ignore", "prompt": None}
-        if text.startswith(BOT):
+        if str(r.get("id") or "").startswith("false_"):
+            pass                        # someone else's message (WhatsApp marks incoming ids false_): never run it
+        elif text.startswith(BOT):
             row["kind"] = "own"
         elif (prompt := request_in(text)):
             row["prompt"] = prompt
