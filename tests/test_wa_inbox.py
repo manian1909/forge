@@ -1,3 +1,4 @@
+import json
 """Phone requests over WhatsApp: the self chat is read every 30 s, requests become jobs, answers go back in the chat."""
 
 import sys
@@ -542,7 +543,7 @@ def test_a_message_from_someone_else_never_runs():
     assert rows[0]["kind"] == "ignore"
 
 
-def test_send_all_pdfs_in_a_named_folder_needs_no_model(tmp_path, monkeypatch):
+def _folders(tmp_path, monkeypatch):
     from assistant import desktop
     dl = tmp_path / "dl"
     (dl / "bullet_rgbd" / "sub").mkdir(parents=True)
@@ -551,9 +552,27 @@ def test_send_all_pdfs_in_a_named_folder_needs_no_model(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "known_folder", lambda name: dl if name == "downloads" else None)
     sent = []
     monkeypatch.setattr(wa_inbox, "queue_message", lambda note, files: sent.extend(files))
-    ask = "in downloads folders , there is a folder bullet_rgbd , please send me all pdfs in that folder "
-    assert wa_inbox.quick_send(ask).startswith("Queued")
+    return dl, sent
+
+
+def test_a_typo_in_either_folder_name_still_finds_it(tmp_path, monkeypatch):
+    dl, _ = _folders(tmp_path, monkeypatch)
+    for words in (["downloads", "bullet_rgbd"], ["download", "bullet rgbd"], ["downlods", "bulet_rgbd"], ["bullet-rgbd"]):
+        assert wa_inbox.find_folder(words) == dl / "bullet_rgbd", words
+    assert wa_inbox.find_folder(["downloads", "nowhere"]) is None
+
+
+def test_the_model_reads_the_request_and_code_sends_the_files(tmp_path, monkeypatch):
+    _, sent = _folders(tmp_path, monkeypatch)
+    form = lambda **kw: (lambda prompt: json.dumps({"folders": ["download folder", "bulet_rgbd"], "file_types": ["PDFs"],
+                                                    "include_subfolders": False, "for_me": True, **kw}))
+    ask = "in download folder , there is a folder bulet_rgbd , please send me all pdfs in that folder"
+    assert wa_inbox.send_request(ask)
+    assert "Queued" in wa_inbox.send_by_form(ask, form())
     assert [f.name for f in sent] == ["Ada Guide.pdf", "Report.pdf"]
-    assert wa_inbox.quick_send("send all pdfs in folder bullet_rgbd to 9000000002") is None     # someone else: model + yes
-    assert wa_inbox.quick_send("send me all pdfs in folder nowhere") is None
-    assert wa_inbox.quick_send("what pdfs are in bullet_rgbd folder") is None
+    sent.clear()
+    wa_inbox.send_by_form(ask, form(include_subfolders=True))
+    assert sorted(f.name for f in sent) == ["Ada Guide.pdf", "Report.pdf", "deep.pdf"]
+    assert wa_inbox.send_by_form(ask, form(for_me=False)) is None          # someone else: the tool loop, with a yes
+    assert wa_inbox.send_by_form(ask, lambda p: "not json") is None
+    assert wa_inbox.send_by_form(ask, form(folders=["downloads", "nowhere"])) is None

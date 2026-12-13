@@ -756,6 +756,15 @@ def run_one(task, make_agent, hints_for, say, results_dir=None, sleep=time.sleep
         return ((load(task["id"]) or {}).get("status") == "cancelled" or request_waiting()
                 or any(t["status"] == "queued" and t.get("regular") and t["id"] != task["id"] for t in all_tasks()))
 
+    from . import wa_inbox
+    if not task.get("regular") and not task["messages"] and wa_inbox.send_request(task["prompt"]):
+        from .harvest import llm_ask
+        result = wa_inbox.send_by_form(task["prompt"], llm_ask(make_agent().llm, wa_inbox.SEND_SYSTEM, wa_inbox.SEND_SCHEMA, 200))
+        if result is not None:          # else the tool loop below takes it
+            task["status"], task["answer"] = ("failed" if result.startswith("Error") else "done"), result
+            log(f"send files: {result[:160]}")
+            save(task)
+            return task
     while True:
         agent = make_agent()
         agent.journal = journal
@@ -1045,13 +1054,10 @@ def try_quick(task, say):
         elif mode and mode[0] in ("/listen off", "/listen on", "/exit"):
             result = listener_control(mode[0])
         else:
-            from . import wa_inbox
-            result = wa_inbox.quick_send(prompt)
-            if result is None:
-                cmd = commands.parse(prompt)
-                if cmd is None:
-                    return False
-                result = commands.run(cmd)
+            cmd = commands.parse(prompt)
+            if cmd is None:
+                return False
+            result = commands.run(cmd)
     except Exception as e:  # noqa: BLE001 - a failed quick command is reported, not retried with the model
         result = f"Error: {type(e).__name__}: {str(e)[:120]}"
     task["answer"] = result

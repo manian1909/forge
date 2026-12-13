@@ -477,41 +477,96 @@ def poll_forever(say, number, bases=()):
     poller.run()
 
 
-# ---------------------------------------------------------------- "send me all pdfs in folder X": code, no model
-KINDS = {"pdf": ("pdf",), "doc": ("doc", "docx"), "docx": ("docx",), "ppt": ("ppt", "pptx"), "pptx": ("pptx",),
-         "xls": ("xls", "xlsx"), "xlsx": ("xlsx",), "csv": ("csv",), "txt": ("txt",), "jpg": ("jpg", "jpeg"),
-         "jpeg": ("jpg", "jpeg"), "png": ("png",), "image": ("jpg", "jpeg", "png", "webp"),
-         "photo": ("jpg", "jpeg", "png", "webp"), "picture": ("jpg", "jpeg", "png", "webp"), "file": None}
-SEND_ALL_RE = re.compile(r"\bsend\b(?:\s+(?:me|it))?\s+(?:all|every)\s+(?:of\s+)?(?:the\s+)?(?:my\s+)?(" +
-                         "|".join(KINDS) + r")s?\b", re.I)
-FOLDER_AFTER_RE = re.compile(r"\bfolder\s+(?:named\s+|called\s+)?[\"']?([\w.-]+)", re.I)   # 'a folder bullet_rgbd'
-FOLDER_BEFORE_RE = re.compile(r"\b([\w.-]+)\s+folder\b(?!s)", re.I)                         # 'the bullet_rgbd folder'
-BASES = ("downloads", "documents", "desktop", "pictures", "videos", "music")
-TO_OTHER_RE = re.compile(r"\bto\s+(?!me\b|my\b|myself\b|this\b|the\b|that\b)\S|\+?\d{10}", re.I)
+# ---------------------------------------------------------------- "send me all pdfs in folder X"
+# The model reads the request (any wording) and fills a small form; code finds the folder, forgiving typos, and sends.
+KINDS = {"doc": ("doc", "docx"), "word": ("doc", "docx"), "ppt": ("ppt", "pptx"), "slides": ("ppt", "pptx"),
+         "powerpoint": ("ppt", "pptx"), "xls": ("xls", "xlsx"), "excel": ("xls", "xlsx"), "jpg": ("jpg", "jpeg"),
+         "jpeg": ("jpg", "jpeg"), "image": ("jpg", "jpeg", "png", "webp"), "photo": ("jpg", "jpeg", "png", "webp"),
+         "picture": ("jpg", "jpeg", "png", "webp"), "video": ("mp4", "mkv", "mov"), "file": (), "all": ()}
+SEND_SYSTEM = ("The user asks to send files from their PC. Fill the JSON form from their words only. folders: the folder "
+               "names they mention, outermost first, as they wrote them (e.g. ['downloads', 'bullet_rgbd']); leave out words "
+               "like 'that folder'. file_types: the kinds of file asked for as extensions (pdf, docx, jpg, ...), empty when "
+               "they want every file. include_subfolders: true only if they ask for files inside subfolders too. for_me: true "
+               "when the files go to the user themself (\"send me\", \"to my phone\"), false when they name another person "
+               "or number.")
+SEND_SCHEMA = {"type": "object", "additionalProperties": False,
+               "required": ["folders", "file_types", "include_subfolders", "for_me"],
+               "properties": {"folders": {"type": "array", "items": {"type": "string"}},
+                              "file_types": {"type": "array", "items": {"type": "string"}},
+                              "include_subfolders": {"type": "boolean"}, "for_me": {"type": "boolean"}}}
+SEND_WORD_RE = re.compile(r"\b(send|share|forward|give|mail|whats ?app)\b", re.I)
+FOLDER_WORD_RE = re.compile(r"\b(folders?|directory|dir|downloads?|documents?|desktop|pictures?)\b", re.I)
+MAX_SCAN = 400            # files looked at in one send, so a huge folder tree does not hang the job
 
 
-def quick_send(prompt):
-    """'in downloads there is a folder bullet_rgbd, send me all pdfs in that folder' -> files queued for the self chat,
-    with no model. None when the request is not that shape or the folder is not found (the model then takes it)."""
-    from .desktop import resolve_folder
-    text = prompt or ""
-    kind = SEND_ALL_RE.search(text)
-    if not kind or TO_OTHER_RE.search(text):           # to someone else: the model asks for a yes first
+def send_request(prompt):
+    """Cheap first look: asks to send something and mentions a folder. The model then decides what it really means."""
+    return bool(SEND_WORD_RE.search(prompt or "") and FOLDER_WORD_RE.search(prompt or ""))
+
+
+def _norm(name):
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def find_folder(words):
+    """['download', 'bulet rgbd'] -> Downloads/bullet_rgbd. The first word may be a known folder (typos and singulars
+    allowed); every next word is the closest subfolder, one or two levels down. None when nothing is close enough."""
+    from rapidfuzz import fuzz
+    from .desktop import FOLDER_WORDS, KNOWN_FOLDERS, known_folder
+    words = [w for w in (str(x).strip() for x in words or []) if _norm(w)]
+    if not words:
         return None
-    names = sorted(((m.start(), m.group(1)) for r in (FOLDER_AFTER_RE, FOLDER_BEFORE_RE) for m in r.finditer(text)))
-    names = [n for _, n in names]
-    names = [n for n in names if len(n) > 2 and n.lower() not in BASES + ("that", "this", "the", "same", "which", "any", "from", "my")]
-    base = next((b for b in BASES if re.search(rf"\b{b[:-1]}", text, re.I)), None)
-    folder = None
-    for name in reversed(names):                        # the last folder named is the innermost one
-        folder = (base and resolve_folder(f"{base}/{name}")) or resolve_folder(name)
-        if folder and name.lower().rstrip("s") in folder.name.lower():     # a loose guess ('nowhere' -> Links) sends nothing
-            break
-        folder = None
+    names = list(KNOWN_FOLDERS) + [k for k, v in FOLDER_WORDS.items() if v in KNOWN_FOLDERS]
+    first = _norm(re.sub(r"(?i)\b(my|the|folders?)\b", "", words[0]))
+    best = max(names, key=lambda n: fuzz.ratio(first, _norm(n)))
+    if fuzz.ratio(first, _norm(best)) >= 75:
+        current, words = [known_folder(FOLDER_WORDS.get(best, best))], words[1:]
+    else:
+        current = [known_folder(n) for n in KNOWN_FOLDERS]
+    current = [c for c in current if c and c.is_dir()]
+    for word in words:
+        target, picked = _norm(word), None
+        for depth in (1, 2):
+            kids = []
+            for c in current:
+                try:
+                    level = [k for k in c.iterdir() if k.is_dir()]
+                    kids += level if depth == 1 else [g for k in level for g in k.iterdir() if g.is_dir()]
+                except OSError:
+                    continue
+            scored = sorted(((fuzz.ratio(target, _norm(k.name)), k) for k in kids), key=lambda x: -x[0])
+            if scored and scored[0][0] >= 80:
+                picked = scored[0][1]
+                break
+        if picked is None:
+            return None
+        current = [picked]
+    return current[0] if len(current) == 1 else None
+
+
+def send_by_form(prompt, ask):
+    """One model call fills SEND_SCHEMA, code does the rest. Returns what was done, or None when the job should go to the
+    normal tool loop instead (for someone else, no folder named, folder not found, the form unreadable)."""
+    try:
+        form = json.loads(ask(prompt))
+    except Exception:  # noqa: BLE001 - a bad form just means the tool loop takes the request
+        return None
+    if not isinstance(form, dict) or not form.get("for_me") or not form.get("folders"):
+        return None
+    folder = find_folder(form["folders"])
     if folder is None:
         return None
-    exts = KINDS[kind.group(1).lower()]
-    found = sorted(f for f in folder.iterdir() if f.is_file() and (exts is None or f.suffix.lower().lstrip(".") in exts))
+    exts = set()
+    for t in form.get("file_types") or []:
+        t = _norm(str(t))
+        t = t[:-1] if t.endswith("s") and len(t) > 3 else t        # pdfs -> pdf, images -> image; xls stays
+        exts.update(KINDS.get(t, (t,)) if t else ())
+    walk = folder.rglob("*") if form.get("include_subfolders") else folder.iterdir()
+    found = []
+    for f in itertools.islice(walk, MAX_SCAN):
+        if f.is_file() and (not exts or f.suffix.lower().lstrip(".") in exts):
+            found.append(f)
     if not found:
-        return f"Error: there are no {kind.group(1).lower()} files in {folder}."
-    return queue_files(found)
+        kinds = ", ".join(sorted(exts)) or "files"
+        return f"Error: there are no {kinds} files in {folder}."
+    return f"From {folder}: " + queue_files(sorted(found))
