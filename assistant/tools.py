@@ -902,7 +902,7 @@ class Toolbox:
 
     def send_to_phone(self, path, note=""):
         from . import wa_inbox
-        return wa_inbox.send_file(path, note)
+        return wa_inbox.send_file(str(self._resolve_existing(path)), note)   # 'downloads/x.pdf' as list_dir reads it
 
     def radio(self, what, state="status"):
         from . import desktop

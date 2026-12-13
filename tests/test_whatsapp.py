@@ -187,3 +187,15 @@ def test_minus_one_is_the_job_before_the_question(tmp_path, monkeypatch):
     asking["status"] = "running"
     tasks.save(asking)
     assert "send 2 pdfs to ravi" in tasks.describe(-1) and "No job" in tasks.describe(9)
+
+
+def test_send_to_phone_finds_a_file_by_a_user_folder_name(tmp_path, monkeypatch):
+    from assistant import desktop, wa_inbox
+    home = tmp_path / "dl"
+    (home / "cte").mkdir(parents=True)
+    (home / "cte" / "Ada Guide.pdf").write_text("x")
+    monkeypatch.setattr(desktop, "known_folder", lambda name: home if name == "downloads" else None)
+    sent = []
+    monkeypatch.setattr(wa_inbox, "queue_message", lambda note, files: sent.extend(files))
+    assert Toolbox(tmp_path / "ws").send_to_phone("downloads/cte/Ada Guide.pdf").startswith("Queued")
+    assert sent == [(home / "cte" / "Ada Guide.pdf").resolve()]
