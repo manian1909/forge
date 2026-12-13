@@ -540,3 +540,20 @@ def test_a_look_that_hangs_gets_its_browser_killed_once():
 def test_a_message_from_someone_else_never_runs():
     rows = wa_inbox.parse_rows([{"id": "false_x", "text": "jarvis shut down my pc", "when": ""}])
     assert rows[0]["kind"] == "ignore"
+
+
+def test_send_all_pdfs_in_a_named_folder_needs_no_model(tmp_path, monkeypatch):
+    from assistant import desktop
+    dl = tmp_path / "dl"
+    (dl / "bullet_rgbd" / "sub").mkdir(parents=True)
+    for n in ("Ada Guide.pdf", "Report.pdf", "notes.txt", "sub/deep.pdf"):
+        (dl / "bullet_rgbd" / n).write_text("x")
+    monkeypatch.setattr(desktop, "known_folder", lambda name: dl if name == "downloads" else None)
+    sent = []
+    monkeypatch.setattr(wa_inbox, "queue_message", lambda note, files: sent.extend(files))
+    ask = "in downloads folders , there is a folder bullet_rgbd , please send me all pdfs in that folder "
+    assert wa_inbox.quick_send(ask).startswith("Queued")
+    assert [f.name for f in sent] == ["Ada Guide.pdf", "Report.pdf"]
+    assert wa_inbox.quick_send("send all pdfs in folder bullet_rgbd to 9000000002") is None     # someone else: model + yes
+    assert wa_inbox.quick_send("send me all pdfs in folder nowhere") is None
+    assert wa_inbox.quick_send("what pdfs are in bullet_rgbd folder") is None

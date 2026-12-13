@@ -199,3 +199,24 @@ def test_send_to_phone_finds_a_file_by_a_user_folder_name(tmp_path, monkeypatch)
     monkeypatch.setattr(wa_inbox, "queue_message", lambda note, files: sent.extend(files))
     assert Toolbox(tmp_path / "ws").send_to_phone("downloads/cte/Ada Guide.pdf").startswith("Queued")
     assert sent == [(home / "cte" / "Ada Guide.pdf").resolve()]
+
+
+def test_send_to_phone_sends_every_pdf_matching_a_pattern(tmp_path, monkeypatch):
+    from assistant import desktop, wa_inbox
+    home = tmp_path / "dl"
+    (home / "bullet").mkdir(parents=True)
+    for n in ("a.pdf", "b.pdf", "notes.txt"):
+        (home / "bullet" / n).write_text("x")
+    monkeypatch.setattr(desktop, "known_folder", lambda name: home if name == "downloads" else None)
+    sent = []
+    monkeypatch.setattr(wa_inbox, "queue_message", lambda note, files: sent.extend(files))
+    out = Toolbox(tmp_path / "ws").send_to_phone("downloads/bullet/*.pdf")
+    assert [f.name for f in sent] == ["a.pdf", "b.pdf"] and "a.pdf, b.pdf" in out
+
+
+def test_whatsapp_to_my_own_number_needs_no_yes_but_anyone_else_does(monkeypatch):
+    from assistant import tools
+    monkeypatch.setattr(tools, "lookup_key", lambda k: "+91 90000 00001" if k == "WHATSAPP_NUMBER" else None)
+    send = lambda to: tools.always_ask("whatsapp", {"action": "send", "to": to, "text": "hi"})
+    assert not send("9000000001") and not send("+919000000001")
+    assert send("9000000002") and send("mom") and send("")

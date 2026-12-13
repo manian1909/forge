@@ -1045,10 +1045,13 @@ def try_quick(task, say):
         elif mode and mode[0] in ("/listen off", "/listen on", "/exit"):
             result = listener_control(mode[0])
         else:
-            cmd = commands.parse(prompt)
-            if cmd is None:
-                return False
-            result = commands.run(cmd)
+            from . import wa_inbox
+            result = wa_inbox.quick_send(prompt)
+            if result is None:
+                cmd = commands.parse(prompt)
+                if cmd is None:
+                    return False
+                result = commands.run(cmd)
     except Exception as e:  # noqa: BLE001 - a failed quick command is reported, not retried with the model
         result = f"Error: {type(e).__name__}: {str(e)[:120]}"
     task["answer"] = result

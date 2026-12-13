@@ -203,17 +203,37 @@ def candidate_paths(task):
 
 
 def send_file(path, note=""):
-    """Queue one file for the owner's self chat (the send_to_phone tool). Same limits as pick_files."""
+    """Queue a file, a folder's files or a pattern ('downloads/cte/*.pdf') for the owner's self chat (the send_to_phone
+    tool). Private files are never sent; at most MAX_FILES go, each under MAX_FILE_MB."""
     p = Path(path).expanduser()
-    if not p.is_file():
+    if p.is_file():
+        found = [p]
+    elif p.is_dir() or "*" in str(path):
+        from .whatsapp import resolve_files
+        found = resolve_files([str(path)])
+    else:
+        found = []
+    if not found:
         return f"Error: no file at {path}. Find it first with find_files."
-    p = p.resolve()
-    if SECRET_RE.search(p.name) or ".ssh" in p.parts or forge_home().resolve() in p.parents:
-        return "Error: that file is private (keys or jarvis's own data); it is not sent."
-    if p.stat().st_size > MAX_FILE_MB * 2**20:
-        return f"Error: {p.name} is over {MAX_FILE_MB} MB, too big for WhatsApp."
-    queue_message(note or f"Here is {p.name}", files=[p])
-    return f"Queued {p.name} for your WhatsApp; it arrives within a minute if the worker is running."
+    return queue_files(found, note)
+
+
+def queue_files(found, note=""):
+    sent, skipped = [], []
+    for f in (x.resolve() for x in found):
+        if SECRET_RE.search(f.name) or ".ssh" in f.parts or forge_home().resolve() in f.parents:
+            skipped.append(f"{f.name} (private)")
+        elif f.stat().st_size > MAX_FILE_MB * 2**20:
+            skipped.append(f"{f.name} (over {MAX_FILE_MB} MB)")
+        elif len(sent) < MAX_FILES:
+            sent.append(f)
+        else:
+            skipped.append(f"{f.name} (over {MAX_FILES} files)")
+    if not sent:
+        return "Error: nothing was sent: " + ", ".join(skipped)
+    queue_message(note or "Here " + ("is " + sent[0].name if len(sent) == 1 else f"are {len(sent)} files"), files=sent)
+    left = f" Not sent: {', '.join(skipped)}." if skipped else ""
+    return f"Queued {', '.join(f.name for f in sent)} for your WhatsApp; it arrives within a minute if the worker is running.{left}"
 
 
 def pick_files(task, bases=()):
@@ -455,3 +475,43 @@ def poll_forever(say, number, bases=()):
             poller.unstick()
     threading.Thread(target=watch, daemon=True).start()
     poller.run()
+
+
+# ---------------------------------------------------------------- "send me all pdfs in folder X": code, no model
+KINDS = {"pdf": ("pdf",), "doc": ("doc", "docx"), "docx": ("docx",), "ppt": ("ppt", "pptx"), "pptx": ("pptx",),
+         "xls": ("xls", "xlsx"), "xlsx": ("xlsx",), "csv": ("csv",), "txt": ("txt",), "jpg": ("jpg", "jpeg"),
+         "jpeg": ("jpg", "jpeg"), "png": ("png",), "image": ("jpg", "jpeg", "png", "webp"),
+         "photo": ("jpg", "jpeg", "png", "webp"), "picture": ("jpg", "jpeg", "png", "webp"), "file": None}
+SEND_ALL_RE = re.compile(r"\bsend\b(?:\s+(?:me|it))?\s+(?:all|every)\s+(?:of\s+)?(?:the\s+)?(?:my\s+)?(" +
+                         "|".join(KINDS) + r")s?\b", re.I)
+FOLDER_AFTER_RE = re.compile(r"\bfolder\s+(?:named\s+|called\s+)?[\"']?([\w.-]+)", re.I)   # 'a folder bullet_rgbd'
+FOLDER_BEFORE_RE = re.compile(r"\b([\w.-]+)\s+folder\b(?!s)", re.I)                         # 'the bullet_rgbd folder'
+BASES = ("downloads", "documents", "desktop", "pictures", "videos", "music")
+TO_OTHER_RE = re.compile(r"\bto\s+(?!me\b|my\b|myself\b|this\b|the\b|that\b)\S|\+?\d{10}", re.I)
+
+
+def quick_send(prompt):
+    """'in downloads there is a folder bullet_rgbd, send me all pdfs in that folder' -> files queued for the self chat,
+    with no model. None when the request is not that shape or the folder is not found (the model then takes it)."""
+    from .desktop import resolve_folder
+    text = prompt or ""
+    kind = SEND_ALL_RE.search(text)
+    if not kind or TO_OTHER_RE.search(text):           # to someone else: the model asks for a yes first
+        return None
+    names = sorted(((m.start(), m.group(1)) for r in (FOLDER_AFTER_RE, FOLDER_BEFORE_RE) for m in r.finditer(text)))
+    names = [n for _, n in names]
+    names = [n for n in names if len(n) > 2 and n.lower() not in BASES + ("that", "this", "the", "same", "which", "any", "from", "my")]
+    base = next((b for b in BASES if re.search(rf"\b{b[:-1]}", text, re.I)), None)
+    folder = None
+    for name in reversed(names):                        # the last folder named is the innermost one
+        folder = (base and resolve_folder(f"{base}/{name}")) or resolve_folder(name)
+        if folder and name.lower().rstrip("s") in folder.name.lower():     # a loose guess ('nowhere' -> Links) sends nothing
+            break
+        folder = None
+    if folder is None:
+        return None
+    exts = KINDS[kind.group(1).lower()]
+    found = sorted(f for f in folder.iterdir() if f.is_file() and (exts is None or f.suffix.lower().lstrip(".") in exts))
+    if not found:
+        return f"Error: there are no {kind.group(1).lower()} files in {folder}."
+    return queue_files(found)

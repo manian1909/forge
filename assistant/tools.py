@@ -315,9 +315,9 @@ TOOL_SCHEMAS = [
     ),
     _fn(
         "send_to_phone",
-        "Send one file from this PC to the user's phone (their WhatsApp self chat). Find the file first with find_files "
-        "if you do not have its full path.",
-        {"path": {"type": "string", "description": "full path of the file"},
+        "Send files from this PC to the user's phone (their WhatsApp self chat): one file, a whole folder, or a pattern "
+        "like downloads/cte/*.pdf for 'all the PDFs in cte'. Find the file first with find_files if you do not know where it is.",
+        {"path": {"type": "string", "description": "a file, a folder, or a pattern such as downloads/cte/*.pdf"},
          "note": {"type": "string", "description": "optional short line sent with it"}},
         ["path"],
     ),
@@ -386,7 +386,17 @@ NEEDS_CONFIRMATION = {"run_python", "run_shell", "write_file", "send_email", "ty
 
 def always_ask(name, args=None):
     """Calls the user approves one by one: no auto mode, no 'always', and never from a job nobody is watching."""
-    return (name == "whatsapp" and (args or {}).get("action") == "send") or new_write_folder(name, args) is not None
+    args = args or {}
+    to_other = name == "whatsapp" and args.get("action") == "send" and not is_owner(args.get("to"))
+    return to_other or new_write_folder(name, args) is not None
+
+
+def is_owner(to):
+    """True when a WhatsApp 'to' is the owner's own number (keys WHATSAPP_NUMBER / MY_PHONE): that needs no yes.
+    The number lives in the saved keys, never in the code, which is public."""
+    digits = re.sub(r"\D", "", str(to or ""))
+    own = [re.sub(r"\D", "", lookup_key(k) or "") for k in ("WHATSAPP_NUMBER", "MY_PHONE")]
+    return len(digits) >= 10 and any(len(o) >= 10 and o[-10:] == digits[-10:] for o in own)
 
 
 # ---------------------------------------------------------------- folders outside the jarvis folder, opened with a yes
@@ -902,7 +912,8 @@ class Toolbox:
 
     def send_to_phone(self, path, note=""):
         from . import wa_inbox
-        return wa_inbox.send_file(str(self._resolve_existing(path)), note)   # 'downloads/x.pdf' as list_dir reads it
+        target = path if "*" in (path or "") else str(self._resolve_existing(path))   # 'downloads/x.pdf' as list_dir reads it
+        return wa_inbox.send_file(target, note)
 
     def radio(self, what, state="status"):
         from . import desktop
